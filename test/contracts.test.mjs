@@ -113,3 +113,55 @@ test("skill and example clients", async () => {
   const config = await text("examples/codex.toml");
   for (const key of Object.keys(claude.env)) assert.ok(config.includes(key));
 });
+test("independent shape conversion and frame scope", async () => {
+  const { shapeChange } = await import("../dist/adapter.js");
+  for (const shape of ["ellipse", "diamond", "rectangle"])
+    shapeChange.parse({ id: "box", shape });
+  shapeChange.parse({ id: "arrow", detachFromFrame: "frame" });
+  for (const args of [
+    { shape: "image" },
+    { shape: "text" },
+    { detachFromFrame: "" },
+    { shape: "ellipse", detachFromFrame: "f" },
+  ])
+    assert.throws(() => shapeChange.parse({ id: "box", ...args }));
+});
+test("old launcher, wrong vault and schema drift stop before mutation", async (t) => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "ea-")));
+  await mkdir(join(dir, ".obsidian"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { writeFile } = await import("node:fs/promises");
+  for (const mode of ["missing", "wrong", "drift", "old"]) {
+    const bin = join(dir, mode + ".cjs");
+    await writeFile(
+      bin,
+      `
+const mode="${mode}";
+const cmd=process.argv[3];
+if(cmd==="vault")console.log(mode==="wrong"?__dirname+"-wrong":__dirname);
+else if(cmd.endsWith(":status")){
+ if(mode==="old")console.log("unknown command");
+ else console.log(JSON.stringify({apiVersion:1,command:"status",status:"completed",ok:true,persistence:"not-applicable",mutation:"not-applied",data:{vault:require("path").basename(__dirname),ready:true,converter:true,apiVersion:1,nativeCLI:true}}));
+}else if(cmd.endsWith(":schema")){
+ if(mode==="missing")console.log("no such command");
+ else console.log(JSON.stringify({apiVersion:1,command:"schema",status:"completed",ok:true,persistence:"not-applicable",mutation:"not-applied",data:{command:"create",jsonSchema:{required:["new"]},inputLimitBytes:2097152}}));
+}else require("fs").writeFileSync(__dirname+"/mutated","yes");
+`,
+    );
+    process.env.OBSIDIAN_BIN = bin;
+    process.env.OBSIDIAN_VAULT_PATH = dir;
+    await assert.rejects(
+      native("create", { requestId: "req", path: "a.excalidraw.md" }),
+      mode === "wrong"
+        ? /VAULT_MISMATCH/
+        : mode === "drift"
+          ? /INCOMPATIBLE_SCHEMA/
+          : SyntaxError,
+    );
+    assert.ok(
+      !(await readdir(dir)).some(
+        (f) => f === "mutated" || f.startsWith("ea-request-"),
+      ),
+    );
+  }
+});

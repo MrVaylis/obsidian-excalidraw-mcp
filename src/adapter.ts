@@ -49,7 +49,12 @@ export const note = z.strictObject({
   width: z.number().min(80).max(4096),
   height: z.number().min(80).max(4096),
 });
-type Change = z.infer<typeof route> | z.infer<typeof note>;
+export const shapeChange = z.union([
+  z.strictObject({ id, shape: z.enum(["rectangle", "diamond", "ellipse"]) }),
+  z.strictObject({ id, detachFromFrame: id }),
+]);
+type Change =
+  z.infer<typeof shapeChange> | z.infer<typeof route> | z.infer<typeof note>;
 type Target = {
   path: string;
   view?: string;
@@ -61,6 +66,9 @@ type Drawing = {
   id: string;
   type: string;
   link: string;
+  frameId: string | null;
+  groupIds: string[];
+  containerId?: string;
   points: number[][];
   elbowed?: boolean;
   angle: number;
@@ -100,9 +108,7 @@ interface Automation {
 declare const ExcalidrawAutomate: Automation;
 declare const app: {
   metadataCache: {
-    getFileCache(
-      file: object,
-    ): {
+    getFileCache(file: object): {
       headings?: { heading: string }[];
       blocks?: Record<string, unknown>;
     } | null;
@@ -177,6 +183,33 @@ async function execute(encoded: string) {
       return key;
     }
     const item = ea.getViewElements().find((e) => e.id === change.id);
+    if ("shape" in change || "detachFromFrame" in change) {
+      if (
+        !item ||
+        item.locked ||
+        item.type === "frame" ||
+        item.groupIds.length ||
+        item.containerId ||
+        item.boundElements?.length
+      )
+        throw Error("SHAPE_DEPENDENCY");
+      ea.copyViewElementsToEAforEditing([item]);
+      const copy = ea.getElement(item.id);
+      if ("shape" in change) {
+        if (!["rectangle", "diamond", "ellipse"].includes(item.type))
+          throw Error("INCOMPATIBLE_TYPE");
+        copy.type = change.shape;
+        copy.roundness = null;
+      } else {
+        if (item.frameId !== change.detachFromFrame)
+          throw Error("FRAME_MISMATCH");
+        copy.frameId = null;
+      }
+      if (!(await ea.addElementsToView(false, true, false, false)))
+        throw Error("SAVE_UNKNOWN");
+      if (leaf.view.file.path === path) await leaf.view.forceSave();
+      return copy.id;
+    }
     if (
       !item ||
       !["arrow", "line"].includes(item.type) ||
@@ -226,7 +259,12 @@ export async function adapt(input: Target) {
   }
   const { result } = await native("adapter", {
     path: input.path,
-    code: "(" + execute.toString() + ")('" + encoded + "')",
+    code:
+      "(" +
+      execute.toString().replace(/^[ \t]+/gm, "") +
+      ")('" +
+      encoded +
+      "')",
   });
   const actual = id.parse(result.data);
   const anchor = "note" in input.change ? input.change.anchor : undefined;
@@ -236,15 +274,23 @@ export async function adapt(input: Target) {
   for (let attempt = 0; attempt < 10; attempt++) {
     const disk = await scene(input.path, "disk");
     const item = disk.elements.find((e) => e.id === actual);
-    if (
-      !item ||
-      ("note" in input.change
-        ? item.type !== "embeddable" ||
-          item.link !== "[[" + input.change.note.slice(0, -3) + suffix + "]]"
-        : actual !== input.change.id ||
-          digest(item.points) !== digest(input.change.points) ||
-          !!item.roundness !== input.change.curved)
-    ) {
+    const change = input.change;
+    let verified = false;
+    if (item) {
+      if ("note" in change)
+        verified =
+          item.type === "embeddable" &&
+          item.link === "[[" + change.note.slice(0, -3) + suffix + "]]";
+      else if (actual === change.id) {
+        if ("shape" in change) verified = item.type === change.shape;
+        else if ("detachFromFrame" in change) verified = item.frameId === null;
+        else
+          verified =
+            digest(item.points) === digest(change.points) &&
+            !!item.roundness === change.curved;
+      }
+    }
+    if (!verified) {
       await new Promise((resolve) => setTimeout(resolve, 700));
       continue;
     }

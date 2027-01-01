@@ -1,5 +1,5 @@
 import { open as present } from "./appearance.js";
-import { adapt, note, route, adapterReceipt } from "./adapter.js";
+import { shapeChange, adapt, note, route, adapterReceipt } from "./adapter.js";
 import { sync, managed } from "./sync.js";
 import { scene, inspect } from "./scene.js";
 import { edit, ids } from "./editor.js";
@@ -286,6 +286,20 @@ server.registerTool(
       ...write,
       expectedRevision: limited,
       change: note,
+    },
+  },
+  async (a) => reply(await adapt(a)),
+);
+server.registerTool(
+  "edit_shape",
+  {
+    description:
+      "Convert an independent geometric shape in place, or detach a standalone element from its specified frame.",
+    inputSchema: {
+      ...target,
+      ...write,
+      expectedRevision: limited,
+      change: shapeChange,
     },
   },
   async (a) => reply(await adapt(a)),

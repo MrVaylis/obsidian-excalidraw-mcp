@@ -29,6 +29,12 @@ const element = z.discriminatedUnion("type", [
   z.strictObject({
     ...base,
     ...dims,
+    type: z.literal("stickynote"),
+    label: z.strictObject({ text, fontSize: size.optional() }),
+  }),
+  z.strictObject({
+    ...base,
+    ...dims,
     type: z.enum(["rectangle", "ellipse", "diamond"]),
     label,
   }),

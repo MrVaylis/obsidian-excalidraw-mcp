@@ -93,7 +93,17 @@ try {
   const requestId = randomUUID();
   await call("reshape_path", { expectedRevision: revision, change, requestId });
   await client.run("receipt", { requestId, adapter: true });
+  const converted = await call("edit_shape", {
+    expectedRevision: (await read()).revision,
+    requestId: randomUUID(),
+    change: { id: idMap.ellipse, shape: "diamond" },
+  });
+  assert.equal(converted.data.id, idMap.ellipse);
   const saved = await read("disk");
+  assert.equal(
+    saved.elements.find((e) => e.id === idMap.ellipse).type,
+    "diamond",
+  );
   for (const e of elements) {
     const actual = saved.elements.find((a) => a.id === idMap[e.id]);
     assert.equal(actual.strokeColor, "#9c36b5", e.type);
@@ -112,6 +122,21 @@ try {
     [],
   );
   await call("export_preview", { requestId: randomUUID(), source: "disk" });
+  await patch({
+    op: "add",
+    elements: [
+      {
+        id: "sticker",
+        type: "stickynote",
+        x: 800,
+        y: 400,
+        width: 240,
+        height: 200,
+        label: { text: "Улика" },
+      },
+    ],
+  });
+  assert.ok((await read("disk")).elements.some((e) => e.text === "Улика"));
   console.log("PASS", path);
 } finally {
   await client.close();

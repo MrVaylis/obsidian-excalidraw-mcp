@@ -22,12 +22,7 @@ export function parse(command: string, raw: string, requestId?: unknown) {
   const result = receipt.parse(JSON.parse(raw.trim()));
   if (result.command !== command && command !== "result")
     throw Error("Unexpected native command");
-  if (
-    requestId &&
-    result.requestId !== requestId &&
-    result.ok === true &&
-    command !== "result"
-  )
+  if (requestId && result.requestId !== requestId && result.ok === true)
     throw Error("Receipt ID mismatch");
   const needsSave =
     command === "apply" || command === "create" || command === "export";

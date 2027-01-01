@@ -30,12 +30,13 @@ Replace placeholders in [Codex config.toml](examples/codex.toml), [Claude Code .
 | selection | path and optional view. Select first. Empty selection returns INVALID_INPUT. |
 | apply_edits | path, optional view, requestId, expectedRevision from live read, operations array. Use real IDs for existing objects. |
 | delete_elements | Supply path, expectedRevision and ids. Review selected objects. Repeat with confirm and requestId only for approved independent items. Refuses whole-scene removal and scenes exceeding 200 items. |
+| edit_shape | On the active drawing supply path, requestId, expectedRevision and change with id and either shape (rectangle, diamond, ellipse) or detachFromFrame (current frame ID). Independent elements only. |
 | reshape_path | On the active live drawing supply path, requestId, expectedRevision and change with id, curved and relative points starting at [0,0]. Keep bound endpoints. Locked, rotated, elbowed or labelled paths are excluded. |
 | embed_note | On the active drawing supply path, requestId, expectedRevision and change with note, x, y, width, height. Optional anchor uses kind heading or block and value without prefix. Requires an indexed Markdown file. |
 | export_preview | path and requestId. A unique PNG is generated unless out is supplied. Optional theme, source, area with x/y/width/height, selectedOnly and inline. Inline PNG includes MCP image content capped at 2 MiB. Use a new .svg path for SVG. |
 | inspect_drawing | path and optional source disk/live. Axis-aligned bounds, frame containment, label and arrow bindings, polyline routes and crossings. Curves, glyphs and rotated shapes require visual review. |
 | sync_graph | Use from the first creation. Supply path and desired graph with explicit stable edge IDs. See below. |
-| receipt | requestId. Pass adapter true for reshape_path and embed_note. |
+| receipt | requestId. Pass adapter true for edit_shape, reshape_path and embed_note. |
 
 Example operations for apply_edits, using actual IDs from the drawing for updates. Points are relative to the path origin. Change arrow thickness with strokeWidth, text size with fontSize and arrow extent with reshape_path.
 
@@ -47,7 +48,7 @@ Example operations for apply_edits, using actual IDs from the drawing for update
 ]
 ```
 
-Add rectangle, ellipse, diamond, text, frame with children, line or arrow. Use connect with from/to, group with ids, ungroup with ids and groupId, or image with id, asset, x and y. Use a local PNG, JPEG or WebP. Use update on the actual text element for a bound label. Native property support varies by element. Read back the specific field. There is no generic type conversion or freehand point editor.
+Add rectangle, ellipse, diamond, stickynote (requires label), text, frame with children, line or arrow. Use connect with from/to, group with ids, ungroup with ids and groupId, or image with id, asset, x and y. Use a local PNG, JPEG or WebP. Use update on the actual text element for a bound label. Native property support varies by element. Read back the specific field. Use edit_shape only for independent geometric shapes. Freehand point editing is unavailable.
 
 ## Synchronization and recovery
 

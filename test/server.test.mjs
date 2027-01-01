@@ -32,6 +32,7 @@ test("save receipt checks", () => {
       true,
     );
   assert.throws(() => parse("apply", JSON.stringify(ok), "wrong"));
+  assert.throws(() => parse("result", JSON.stringify(ok), "wrong"));
   assert.throws(() => parse("read", JSON.stringify(ok)));
   assert.throws(() => parse("apply", "not json"));
 });
