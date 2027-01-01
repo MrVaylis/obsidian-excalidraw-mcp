@@ -1,3 +1,4 @@
+import { adapt, route, adapterReceipt } from "./adapter.js";
 import { sync, managed } from "./sync.js";
 import { scene, inspect } from "./scene.js";
 import { edit, ids } from "./editor.js";
@@ -150,9 +151,12 @@ server.registerTool(
   {
     description:
       "Recover operation outcome after timeout. Inspect original persistence.",
-    inputSchema: write,
+    inputSchema: { ...write, adapter: z.boolean().default(false) },
   },
-  async (a) => call("result", a),
+  async ({ adapter, requestId }) =>
+    adapter
+      ? reply(await adapterReceipt(requestId))
+      : call("result", { requestId }),
 );
 server.registerTool(
   "open_drawing",
@@ -254,5 +258,19 @@ server.registerTool(
     },
   },
   async (a) => reply(await sync(a)),
+);
+server.registerTool(
+  "reshape_path",
+  {
+    description:
+      "Resize or bend an active arrow or line with relative points. Preserve bound endpoints. Requires EA 2.30.2.",
+    inputSchema: {
+      ...target,
+      ...write,
+      expectedRevision: limited,
+      change: route,
+    },
+  },
+  async (a) => reply(await adapt(a)),
 );
 await server.connect(new StdioServerTransport());

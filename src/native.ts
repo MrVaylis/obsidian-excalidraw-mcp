@@ -76,24 +76,25 @@ export async function native(command: string, args: Record<string, unknown>) {
     })
     .parse(status.result.data);
   if (command === "status") return status;
-  if (contracts[command]) {
+  const action = command === "adapter" ? "apply" : command;
+  if (contracts[action]) {
     if (status.failed || !data.ready || !data.converter)
       throw Error("NOT_READY");
     const schema = parse(
       "schema",
       await invoke(
         "obsidian-excalidraw-plugin:schema",
-        "json=" + JSON.stringify({ apiVersion: 1, action: command }),
+        "json=" + JSON.stringify({ apiVersion: 1, action }),
       ),
     );
     const contract = z
       .object({
-        command: z.literal(command),
+        command: z.literal(action),
         jsonSchema: z.object({}).passthrough(),
         inputLimitBytes: z.literal(2097152),
       })
       .parse(schema.result.data);
-    if (schema.failed || digest(contract.jsonSchema) !== contracts[command])
+    if (schema.failed || digest(contract.jsonSchema) !== contracts[action])
       throw Error("INCOMPATIBLE_SCHEMA " + command);
   }
   for (const p of [args.path, args.out])
@@ -101,6 +102,28 @@ export async function native(command: string, args: Record<string, unknown>) {
   if (Array.isArray(args.operations))
     for (const op of args.operations)
       if (op.asset) await safePath(dir, op.asset);
+  if (command === "adapter") {
+    if (
+      z.object({ version: z.string() }).parse(status.result.data).version !==
+      "2.30.2"
+    )
+      throw Error("EA_VERSION_UNSUPPORTED");
+    const raw = await invoke("eval", "code=" + args.code);
+    if (!/^=> [A-Za-z0-9_-]{1,64}$/.test(raw))
+      throw Error("EA: " + raw.slice(0, 160));
+    return {
+      failed: false,
+      result: receipt.parse({
+        apiVersion: 1,
+        command,
+        ok: null,
+        status: "pending",
+        mutation: "unknown",
+        persistence: "unknown",
+        data: raw.slice(3),
+      }),
+    };
+  }
   const file = "ea-request-" + randomUUID() + ".json";
   const path = join(dir, file);
   const payload = JSON.stringify({ ...args, apiVersion: 1 });

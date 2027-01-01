@@ -7,6 +7,7 @@ const call = (name, args = {}) => client.run(name, { path, ...args });
 const read = async (source = "live") =>
   (await call("read_drawing", { source })).data;
 async function patch(...operations) {
+  await new Promise((resolve) => setTimeout(resolve, 950));
   const { revision } = await read();
   return (
     await call("apply_edits", {
@@ -76,13 +77,33 @@ try {
       }),
     ),
   );
+  await new Promise((resolve) => setTimeout(resolve, 950));
+  const revision = (await read()).revision;
+  const change = {
+    id: idMap.arrow,
+    points: [
+      [0, 0],
+      [120, 90],
+      [240, -40],
+      [360, 90],
+      [520, 0],
+    ],
+    curved: true,
+  };
+  const requestId = randomUUID();
+  await call("reshape_path", { expectedRevision: revision, change, requestId });
+  await client.run("receipt", { requestId, adapter: true });
   const saved = await read("disk");
   for (const e of elements) {
     const actual = saved.elements.find((a) => a.id === idMap[e.id]);
     assert.equal(actual.strokeColor, "#9c36b5", e.type);
     if (e.type === "text") assert.equal(actual.fontSize, 34);
     if (shapes.includes(e)) assert.equal(actual.width, 178);
-    if (e.type === "arrow") assert.equal(actual.roundness?.type, 2);
+    if (e.type === "arrow") {
+      assert.equal(actual.roundness?.type, 2);
+      assert.deepEqual(actual.points, change.points);
+      assert.equal(actual.width, 520);
+    }
   }
   assert.deepEqual(
     (await call("inspect_drawing")).defects.filter((d) =>
