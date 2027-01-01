@@ -45,6 +45,12 @@ async function load(path: string) {
 }
 function verify(s: State, items: Element[]) {
   const byId = new Map(items.map((e) => [e.id, e]));
+  const keys = [...Object.values(s.map), ...Object.values(s.labels)];
+  if (
+    new Set(keys).size !== keys.length ||
+    keys.length !== s.graph.nodes.length * 2 + s.graph.edges.length
+  )
+    throw Error("MAP_DRIFT");
   for (const n of s.graph.nodes) {
     const box = byId.get(s.map[n.id]!);
     const label = byId.get(s.labels[n.id]!);
@@ -52,6 +58,7 @@ function verify(s: State, items: Element[]) {
       !box ||
       box.type !== "rectangle" ||
       !label ||
+      label.type !== "text" ||
       label.containerId !== box.id ||
       !box.boundElements?.some((e) => e.id === label.id)
     )
@@ -75,19 +82,57 @@ export async function diff(old: State, items: Element[], desired: Graph) {
   const byId = new Map(items.map((e) => [e.id, e]));
   const boxes = await plan(desired);
   const right = Math.max(...items.map((e) => e.x + e.width)) + 100;
-  for (const n of old.graph.nodes)
-    if (!desired.nodes.some((m) => m.id === n.id))
-      throw Error("NODE_REMOVAL_UNSUPPORTED");
+
   for (const e of old.graph.edges) {
     const next = desired.edges.find((m) => m.id === e.id);
     if (!next || e.from !== next.from || e.to !== next.to) {
       const arrow = byId.get(old.map[e.id]!)!;
-      if (arrow.groupIds.length || arrow.frameId || arrow.boundElements?.length)
+      if (
+        arrow.locked ||
+        arrow.groupIds.length ||
+        arrow.frameId ||
+        arrow.boundElements?.length
+      )
         throw Error("EDGE_DEPENDENCY");
       remove.push(arrow.id);
     }
   }
-  if (remove.length) operations.push({ op: "delete", ids: remove });
+  for (const n of old.graph.nodes) {
+    if (desired.nodes.some((m) => m.id === n.id)) continue;
+    const box = byId.get(old.map[n.id]!)!;
+    const label = byId.get(old.labels[n.id]!)!;
+    if (
+      (label.originalText ?? label.text) !== n.label ||
+      (box.link ?? null) !== (n.link ?? null)
+    )
+      throw Error("FIELD_CONFLICT " + n.id + ".delete");
+    if (
+      [box, label].some((e) => e.locked || e.frameId || e.groupIds.length) ||
+      label.boundElements?.length ||
+      box.boundElements?.some(
+        (e) => e.id !== label.id && !remove.includes(e.id),
+      )
+    )
+      throw Error("NODE_DEPENDENCY " + n.id);
+    remove.push(label.id, box.id);
+  }
+  if (remove.length) {
+    const removed = new Set(remove);
+    for (const item of items) {
+      if (removed.has(item.id)) continue;
+      if (
+        [
+          item.startBinding?.elementId,
+          item.endBinding?.elementId,
+          item.containerId,
+          item.frameId,
+        ].some((key) => key && removed.has(key))
+      )
+        throw Error("UNMANAGED_DEPENDENCY " + item.id);
+    }
+    if (remove.length >= items.length) throw Error("SCENE_CLEAR");
+    operations.push({ op: "delete", ids: remove });
+  }
   for (const [i, n] of desired.nodes.entries()) {
     const before = old.graph.nodes.find((m) => m.id === n.id);
     if (!before) {
@@ -206,7 +251,11 @@ export async function sync(a: {
   const file = join(dir, digest(path) + ".json");
   const journal = pending.optional().parse(await load(file + ".pending"));
   if (journal) {
-    if (!a.recover || requestId !== journal.requestId)
+    if (
+      !a.recover ||
+      requestId !== journal.requestId ||
+      digest(desired) !== digest(journal.desired)
+    )
       throw Error("PENDING " + journal.requestId);
     const receipt = await native("result", { requestId });
     return finalize(file, path, journal, receipt.result);
@@ -269,7 +318,9 @@ export async function sync(a: {
   if (failed) {
     if (result.ok === false && result.mutation === "not-applied")
       await unlink(file + ".pending");
-    throw Error(JSON.stringify(result.error));
+    throw Error(
+      JSON.stringify(result.error ?? result.appearanceError ?? "PENDING"),
+    );
   }
   return finalize(file, path, j, result);
 }

@@ -1,16 +1,13 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import {
-  writeFile,
-  readdir,
-  readFile,
-  copyFile,
-  constants,
-} from "node:fs/promises";
+import { stat, readdir, readFile, copyFile, constants } from "node:fs/promises";
 import { digest } from "../dist/guard.js";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { fresh, connect, bytes } from "./client.mjs";
+function semantic({ version, versionNonce, updated, ...fields }) {
+  return fields;
+}
 const path = fresh(),
   desired = {
     nodes: [
@@ -39,29 +36,53 @@ async function apply(replan = true) {
   }
 }
 try {
-  const first = await apply();
-  await call("open_drawing", {});
-  await client.close();
   const dir = join(
     homedir(),
     ".obsidian-excalidraw-mcp",
     digest(resolve(process.env.OBSIDIAN_VAULT_PATH)),
   );
   const file = join(dir, digest(path) + ".json");
-  const requestId = first.result.requestId;
-  await writeFile(
-    file + ".pending",
-    JSON.stringify({ requestId, desired, command: "create", remove: [] }),
-    { flag: "wx" },
+  const first = await apply();
+  await call("open_drawing", {});
+  const oldMap = await readFile(file);
+  await client.close();
+  client = await connect(["--import", "./test/interrupt-map.mjs"]);
+  desired.nodes[0].label = "После сбоя";
+  const requestId = randomUUID();
+  const plan = await preview();
+  await assert.rejects(
+    call("sync_graph", { desired, confirm: plan.confirm, requestId }),
+    /closed|disconnected/i,
   );
+  await client.close();
+  assert.deepEqual(await readFile(file), oldMap);
+  const journal = JSON.parse(await readFile(file + ".pending", "utf8"));
+  assert.equal(journal.requestId, requestId);
   client = await connect();
+  const receipt = await client.run("receipt", { requestId });
+  assert.equal(receipt.persistence, "saved");
+  assert.equal(receipt.mutation, "applied");
+  const persisted = await call("read_drawing", { source: "disk" });
+  assert.equal(
+    persisted.data.elements.find((e) => e.id === first.labels.a).text,
+    desired.nodes[0].label,
+  );
   await assert.rejects(preview(), /PENDING/);
-  const recovered = await call("sync_graph", {
-    desired,
-    recover: true,
-    requestId,
-  });
+  const recovery = { desired, recover: true, requestId };
+  await assert.rejects(
+    call("sync_graph", { ...recovery, desired: { ...desired, edges: [] } }),
+    /PENDING/,
+  );
+  const recovered = await call("sync_graph", recovery);
   assert.deepEqual(recovered.idMap, first.idMap);
+  assert.deepEqual(recovered.labels, first.labels);
+  await assert.rejects(stat(file + ".pending"), { code: "ENOENT" });
+  assert.equal(
+    JSON.parse(await readFile(file, "utf8")).graph.nodes[0].label,
+    "После сбоя",
+  );
+  await client.close();
+  client = await connect();
   const before = await bytes(path);
   assert.deepEqual((await preview()).operations, []);
   assert.deepEqual(before, await bytes(path));
@@ -73,6 +94,31 @@ try {
       operations: [{ op: "update", id, set }],
     });
   };
+  const manual = await call("apply_edits", {
+    requestId: randomUUID(),
+    expectedRevision: (await call("read_drawing", { source: "live" })).data
+      .revision,
+    operations: [
+      {
+        op: "add",
+        elements: [
+          {
+            id: "extra",
+            type: "ellipse",
+            x: -600,
+            y: 100,
+            width: 120,
+            height: 80,
+          },
+        ],
+      },
+    ],
+  });
+  const manualId = manual.data.idMap.extra;
+  const snapshot = async () =>
+    (await call("read_drawing", { source: "disk" })).data.elements;
+  const untouched = (await snapshot()).find((e) => e.id === manualId);
+  assert.ok(untouched);
   await edit(first.idMap.a, { x: -155, strokeColor: "#333333" });
   desired.nodes[1].label = "Название";
   const renamed = await apply();
@@ -94,11 +140,53 @@ try {
   assert.equal(root.strokeColor, "#333333");
   desired.nodes.push({ id: "c", label: "Лист" });
   desired.edges.push({ id: "bc", from: "b", to: "c" });
-  await apply();
+  const branched = await apply();
   desired.edges[1].from = "a";
   await apply();
   desired.edges.pop();
   await apply();
+  desired.nodes.pop();
+  const deletion = await preview();
+  assert.deepEqual(
+    deletion.remove.sort(),
+    [branched.idMap.c, branched.labels.c].sort(),
+  );
+  const control = await bytes(path);
+  await assert.rejects(
+    call("sync_graph", {
+      desired,
+      confirm: deletion.confirm,
+      allowDelete: [branched.idMap.c],
+      requestId: randomUUID(),
+    }),
+    /PLAN_MISMATCH/,
+  );
+  assert.deepEqual(await bytes(path), control);
+  await apply();
+  const final = await snapshot();
+  assert.ok(final.every((e) => !deletion.remove.includes(e.id)));
+  assert.deepEqual(
+    semantic(final.find((e) => e.id === manualId)),
+    semantic(untouched),
+  );
+  assert.deepEqual(
+    final
+      .filter((e) => [first.idMap.a, first.idMap.b].includes(e.id))
+      .map((e) => [e.id, e.x, e.y, e.strokeColor]),
+    saved.data.elements
+      .filter((e) => [first.idMap.a, first.idMap.b].includes(e.id))
+      .map((e) => [e.id, e.x, e.y, e.strokeColor]),
+  );
+  const restoredRead = await client.run("read_drawing", {
+    path: restored,
+    source: "disk",
+  });
+  assert.ok(
+    restoredRead.data.elements.some(
+      (e) => e.id === first.labels.b && e.text === "Ветка",
+    ),
+  );
+  assert.deepEqual((await preview()).operations, []);
   await edit(first.labels.b, { text: "Вручную" });
   desired.nodes[1].label = "Конфликт";
   await assert.rejects(preview(), /FIELD_CONFLICT/);

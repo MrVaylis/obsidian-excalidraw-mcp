@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import assert from "node:assert/strict";
-export async function connect() {
+export async function connect(nodeArgs = []) {
   const client = new Client({ name: "lab", version: "1" });
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: ["dist/index.js"],
+      args: [...nodeArgs, "dist/index.js"],
       env: { ...process.env },
     }),
   );

@@ -252,7 +252,7 @@ server.registerTool(
   "sync_graph",
   {
     description:
-      "Plan a managed graph. Repeat with confirm and requestId to commit. Explicitly approve removed arrow IDs.",
+      "Plan a managed graph. Repeat with confirm and requestId to commit. Explicitly approve all removed arrow, label and box IDs.",
     inputSchema: {
       ...target,
       desired: managed,
