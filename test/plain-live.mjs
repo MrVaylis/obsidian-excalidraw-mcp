@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { bytes, connect, fresh } from "./client.mjs";
+
 import { drawingFormat } from "../dist/format.js";
+import { bytes, connect, fresh } from "./client.mjs";
+import { closeTestTab, savePlain, saveAgain } from "./view.mjs";
 
 const client = await connect();
 const path = fresh();
@@ -10,16 +11,7 @@ const call = (name, args = {}) => client.run(name, { path, ...args });
 const read = async (source) => (await call("read_drawing", { source })).data;
 const encoding = async () =>
   drawingFormat((await bytes(path)).toString("utf8"));
-function testView(action) {
-  const encoded = Buffer.from(path).toString("base64");
-  const command = `const path=new TextDecoder().decode(Uint8Array.from(atob("${encoded}"),c=>c.charCodeAt(0)));const leaf=app.workspace.activeLeaf;const view=leaf.view;if(view.file?.path!==path||view.isSaveInProgress()||view.semaphores.isEditingText)throw Error("wrong or busy view");${action};return await Promise.resolve("verified")`;
-  const out = execFileSync(
-    process.env.OBSIDIAN_BIN,
-    ["vault=" + process.env.OBSIDIAN_VAULT_ID, "eval", "code=" + command],
-    { windowsHide: true, encoding: "utf8" },
-  );
-  assert.match(out, /=> verified/);
-}
+
 try {
   const created = await call("create_graph", {
     requestId: randomUUID(),
@@ -29,9 +21,7 @@ try {
     ],
     edges: [{ from: "a", to: "b" }],
   });
-  testView(
-    "view.excalidrawData.disableCompression=true;view.setDirty();await view.save(true,true,true)",
-  );
+  savePlain(path);
   assert.equal(await encoding(), "json");
   const base = await read("disk");
   const label = base.elements.find(
@@ -45,9 +35,9 @@ try {
   });
   assert.equal(result.drawingFormat, "json");
   assert.equal(await encoding(), "json");
-  testView('if(view.semaphores.dirty)throw Error("unsaved");leaf.detach()');
+  closeTestTab(path);
   await call("open_drawing");
-  testView("view.setDirty();await view.forceSave()");
+  saveAgain(path);
   assert.equal(await encoding(), "json");
   const after = await read("disk");
   assert.deepEqual(

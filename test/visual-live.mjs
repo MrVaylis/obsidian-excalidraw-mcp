@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { boundedReview } from "./review.mjs";
 import { randomUUID } from "node:crypto";
+
 import { bytes, fresh, connect } from "./client.mjs";
+import { boundedReview } from "./review.mjs";
+
 const client = await connect();
 const nodes = Array.from({ length: 40 }, (_, i) => ({
   id: "n" + i,
@@ -18,11 +20,13 @@ function parent(i) {
   if (i <= 21) return 4 + Math.floor((i - 10) / 2);
   return 10 + Math.floor(((i - 22) * 12) / 18);
 }
+
 const tree = nodes
   .slice(1)
   .map((n, i) => ({ from: "n" + parent(i + 1), to: n.id }));
 const dag = [...tree.slice(0, 4), { from: "n2", to: "n4" }];
 let errors = 0;
+
 try {
   for (const [name, edges] of Object.entries({
     tree,
@@ -121,4 +125,4 @@ try {
 } finally {
   await client.close();
 }
-if (errors) throw Error("Unresolved visual defects: " + errors);
+if (errors) throw new Error("Unresolved visual defects: " + errors);

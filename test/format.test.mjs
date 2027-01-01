@@ -1,6 +1,8 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
+import { test } from "node:test";
+
 import { drawingFormat, plainSaveCommand } from "../dist/format.js";
+
 test("recognize drawing encoding from its own section only", () => {
   for (const nl of ["\n", "\r\n"]) {
     const plain = [
@@ -18,6 +20,7 @@ test("recognize drawing encoding from its own section only", () => {
     assert.equal(drawingFormat(plain + nl + plain), undefined);
   }
 });
+
 test("plain save must target a matching file and revision", () => {
   const file = "UI.excalidraw.md";
   const target = { path: file, viewId: "a" };

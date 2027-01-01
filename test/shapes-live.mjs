@@ -1,11 +1,14 @@
-import { connect, fresh } from "./client.mjs";
-import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+import { connect, fresh } from "./client.mjs";
+
 const client = await connect(),
   path = fresh();
 const call = (name, args = {}) => client.run(name, { path, ...args });
 const read = async (source = "live") =>
   (await call("read_drawing", { source })).data;
+
 async function patch(...operations) {
   await new Promise((resolve) => setTimeout(resolve, 950));
   const { revision } = await read();
@@ -17,6 +20,7 @@ async function patch(...operations) {
     })
   ).data;
 }
+
 try {
   await call("create_graph", {
     requestId: randomUUID(),
@@ -62,20 +66,15 @@ try {
   ];
   const { idMap } = await patch({ op: "add", elements });
   const update = (key, set) => ({ op: "update", id: idMap[key], set });
+  function styleFor(element) {
+    const style = { strokeColor: "#9c36b5", strokeWidth: 3 };
+    if (element.type === "text") return { ...style, fontSize: 34 };
+    if (shapes.includes(element)) return { ...style, width: 178, height: 120 };
+    if (element.type === "frame") return { ...style, width: 207, height: 175 };
+    return style;
+  }
   await patch(
-    ...elements.map((e) =>
-      update(e.id, {
-        strokeColor: "#9c36b5",
-        strokeWidth: 3,
-        ...(e.type === "text"
-          ? { fontSize: 34 }
-          : shapes.includes(e)
-            ? { width: 178, height: 120 }
-            : e.type === "frame"
-              ? { width: 207, height: 175 }
-              : {}),
-      }),
-    ),
+    ...elements.map((element) => update(element.id, styleFor(element))),
   );
   await new Promise((resolve) => setTimeout(resolve, 950));
   const revision = (await read()).revision;
@@ -108,7 +107,7 @@ try {
     const actual = saved.elements.find((a) => a.id === idMap[e.id]);
     assert.equal(actual.strokeColor, "#9c36b5", e.type);
     if (e.type === "text") assert.equal(actual.fontSize, 34);
-    if (shapes.includes(e)) assert.equal(actual.width, 178);
+    if (shapes.some((shape) => shape === e)) assert.equal(actual.width, 178);
     if (e.type === "arrow") {
       assert.equal(actual.roundness?.type, 2);
       assert.deepEqual(actual.points, change.points);

@@ -1,9 +1,11 @@
 import { z } from "zod";
+
 import { id } from "./graph.js";
 import { relative } from "./guard.js";
+
 const text = z.string().min(1).max(500);
 const color = z.string().regex(/^#[0-9a-f]{6}$/i);
-const num = z.number().min(-1e6).max(1e6);
+const coordinate = z.number().min(-1e6).max(1e6);
 const size = z.number().positive().max(1e5);
 const style = {
   strokeColor: color.optional(),
@@ -21,20 +23,20 @@ const style = {
     .regex(/^\[\[[^\[\]\r\n]+\]\]$/)
     .optional(),
 };
-const base = { id, x: num, y: num, ...style };
-const dims = { width: size, height: size };
+const base = { id, x: coordinate, y: coordinate, ...style };
+const dimensions = { width: size, height: size };
 const label = z.strictObject({ text, fontSize: size.optional() }).optional();
 const endpoint = z.strictObject({ id }).optional();
 const element = z.discriminatedUnion("type", [
   z.strictObject({
     ...base,
-    ...dims,
+    ...dimensions,
     type: z.literal("stickynote"),
     label: z.strictObject({ text, fontSize: size.optional() }),
   }),
   z.strictObject({
     ...base,
-    ...dims,
+    ...dimensions,
     type: z.enum(["rectangle", "ellipse", "diamond"]),
     label,
   }),
@@ -47,7 +49,7 @@ const element = z.discriminatedUnion("type", [
   z.strictObject({
     ...base,
     type: z.enum(["arrow", "line"]),
-    points: z.array(z.array(num).length(2)).min(2).max(256),
+    points: z.array(z.array(coordinate).length(2)).min(2).max(256),
     roundness: z
       .strictObject({ type: z.literal(2) })
       .nullable()
@@ -67,7 +69,7 @@ export const ids = z
   .array(id)
   .min(1)
   .max(100)
-  .refine((a) => new Set(a).size === a.length);
+  .refine((values) => new Set(values).size === values.length);
 export const edit = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("update"),
@@ -76,8 +78,8 @@ export const edit = z.discriminatedUnion("op", [
       .strictObject({
         ...style,
         text: text.optional(),
-        x: num.optional(),
-        y: num.optional(),
+        x: coordinate.optional(),
+        y: coordinate.optional(),
         width: size.optional(),
         height: size.optional(),
         fontSize: z.number().min(1).max(512).optional(),
@@ -101,17 +103,18 @@ export const edit = z.discriminatedUnion("op", [
   }),
   z.strictObject({
     op: z.literal("group"),
-    ids: ids.refine((a) => a.length >= 2),
+    ids: ids.refine((values) => values.length >= 2),
   }),
   z.strictObject({ op: z.literal("ungroup"), ids, groupId: id }),
   z.strictObject({
     op: z.literal("image"),
     id,
     asset: relative.refine((p) => /\.(png|jpe?g|webp)$/i.test(p)),
-    x: num,
-    y: num,
+    x: coordinate,
+    y: coordinate,
   }),
 ]);
+
 export function normalizeEdit(operation: z.infer<typeof edit>) {
   if (operation.op !== "add") return operation;
   const elements = operation.elements.map((item) => {

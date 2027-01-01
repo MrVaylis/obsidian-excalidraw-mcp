@@ -1,19 +1,23 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   readFile,
+  copyFile,
   mkdtemp,
   realpath,
   mkdir,
   rm,
   readdir,
 } from "node:fs/promises";
-import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { route, note } from "../dist/adapter.js";
 import { contracts, digest } from "../dist/guard.js";
 import { parse, native } from "../dist/native.js";
-import { route, note } from "../dist/adapter.js";
+
 const text = (p) => readFile(p, "utf8");
+
 test("v1 write schemas match reviewed plugin contracts", async () => {
   for (const [command, hash] of Object.entries(contracts)) {
     const schema = JSON.parse(await text("test/schemas/" + command + ".json"));
@@ -23,6 +27,7 @@ test("v1 write schemas match reviewed plugin contracts", async () => {
     assert.notEqual(digest(schema), hash);
   }
 });
+
 test("reject malformed receipts and unknown versions", () => {
   const value = {
     apiVersion: 1,
@@ -47,6 +52,7 @@ test("reject malformed receipts and unknown versions", () => {
   ])
     assert.ok(parse("apply", JSON.stringify({ ...value, ...patch })).failed);
 });
+
 test("missing launcher leaves no input", async (t) => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "ea-")));
   await mkdir(join(dir, ".obsidian"));
@@ -58,6 +64,7 @@ test("missing launcher leaves no input", async (t) => {
   });
   assert.deepEqual(await readdir(dir), [".obsidian"]);
 });
+
 test("route and embed boundaries", () => {
   const c = {
     id: "a",
@@ -94,6 +101,7 @@ test("route and embed boundaries", () => {
     note.parse({ ...n, anchor: { kind: "block", value: "a#" } }),
   );
 });
+
 test("skill and example clients", async () => {
   const skill = await text("skills/obsidian-excalidraw/SKILL.md");
   assert.match(skill, /^---\r?\nname: obsidian-excalidraw\r?\ndescription: .+/);
@@ -113,6 +121,7 @@ test("skill and example clients", async () => {
   const config = await text("examples/codex.toml");
   for (const key of Object.keys(claude.env)) assert.ok(config.includes(key));
 });
+
 test("independent shape conversion and frame scope", async () => {
   const { shapeChange } = await import("../dist/adapter.js");
   for (const shape of ["ellipse", "diamond", "rectangle"])
@@ -126,37 +135,25 @@ test("independent shape conversion and frame scope", async () => {
   ])
     assert.throws(() => shapeChange.parse({ id: "box", ...args }));
 });
+
 test("old launcher, wrong vault and schema drift stop before mutation", async (t) => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "ea-")));
   await mkdir(join(dir, ".obsidian"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const { writeFile } = await import("node:fs/promises");
-  for (const mode of ["missing", "wrong", "drift", "old"]) {
+  const failures = {
+    missing: SyntaxError,
+    wrong: /VAULT_MISMATCH/,
+    drift: /INCOMPATIBLE_SCHEMA/,
+    old: SyntaxError,
+  };
+  for (const [mode, expected] of Object.entries(failures)) {
     const bin = join(dir, mode + ".cjs");
-    await writeFile(
-      bin,
-      `
-const mode="${mode}";
-const cmd=process.argv[3];
-if(cmd==="vault")console.log(mode==="wrong"?__dirname+"-wrong":__dirname);
-else if(cmd.endsWith(":status")){
- if(mode==="old")console.log("unknown command");
- else console.log(JSON.stringify({apiVersion:1,command:"status",status:"completed",ok:true,persistence:"not-applicable",mutation:"not-applied",data:{vault:require("path").basename(__dirname),ready:true,converter:true,apiVersion:1,nativeCLI:true}}));
-}else if(cmd.endsWith(":schema")){
- if(mode==="missing")console.log("no such command");
- else console.log(JSON.stringify({apiVersion:1,command:"schema",status:"completed",ok:true,persistence:"not-applicable",mutation:"not-applied",data:{command:"create",jsonSchema:{required:["new"]},inputLimitBytes:2097152}}));
-}else require("fs").writeFileSync(__dirname+"/mutated","yes");
-`,
-    );
+    await copyFile(new URL("./fixtures/cli.cjs", import.meta.url), bin);
     process.env.OBSIDIAN_BIN = bin;
     process.env.OBSIDIAN_VAULT_PATH = dir;
     await assert.rejects(
       native("create", { requestId: "req", path: "a.excalidraw.md" }),
-      mode === "wrong"
-        ? /VAULT_MISMATCH/
-        : mode === "drift"
-          ? /INCOMPATIBLE_SCHEMA/
-          : SyntaxError,
+      expected,
     );
     assert.ok(
       !(await readdir(dir)).some(

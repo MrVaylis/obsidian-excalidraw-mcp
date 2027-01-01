@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
 import { bytes, connect, fresh } from "./client.mjs";
 
 const path = fresh();
@@ -13,21 +14,36 @@ const changes = async (operations, expectedRevision) =>
     expectedRevision: expectedRevision ?? (await read()).revision,
     operations,
   });
+
 async function rejected(label, action, pattern) {
   const before = await bytes(path);
   await assert.rejects(action, pattern);
   assert.deepEqual(await bytes(path), before, label);
   console.log("REJECTED", label);
 }
-try {
+const adapter = async (name, change) =>
+  call(name, {
+    change,
+    expectedRevision: (await read()).revision,
+    requestId: randomUUID(),
+  });
+
+function invalidElement(item) {
+  if (item.type === "frame") return { ...item, children: [] };
+  if ("points" in item) return { ...item, points: [[0, 0]] };
+  if (item.type === "text") return { ...item, text: "" };
+  return { ...item, width: -1 };
+}
+
+async function createElements() {
   await call("create_graph", {
     requestId: randomUUID(),
     nodes: [{ id: "start", label: "Тест" }],
     edges: [],
   });
   const root = await read();
-  const width = 180,
-    height = 90;
+  const width = 180;
+  const height = 90;
   const types = [
     "rectangle",
     "ellipse",
@@ -55,11 +71,7 @@ try {
     return { ...base, width, height, label: { text: type } };
   });
   for (const item of items) {
-    const bad = { ...item };
-    if (item.type === "frame") bad.children = [];
-    else if (item.points) bad.points = [[0, 0]];
-    else if (item.type === "text") bad.text = "";
-    else bad.width = -1;
+    const bad = invalidElement(item);
     await rejected(
       "add " + item.type,
       () => changes([{ op: "add", elements: [bad] }], root.revision),
@@ -68,20 +80,23 @@ try {
   }
   const created = await changes([{ op: "add", elements: items }]);
   const ids = created.data.idMap;
-  const find = async (key) =>
-    (await read("disk")).elements.find((e) => e.id === ids[key]);
   const disk = await read("disk");
   for (const item of items) {
     const e = disk.elements.find((t) => t.id === ids[item.id]);
     assert.ok(e, item.id);
     if (item.type !== "stickynote") assert.equal(e.type, item.type);
-    if (item.label)
+    if ("label" in item)
       assert.ok(
         disk.elements.some(
           (t) => t.containerId === e.id && t.text === item.label.text,
         ),
       );
   }
+
+  return { ids, disk };
+}
+
+async function checkPagination(disk) {
   const first = await read("disk", { limit: 2 });
   const page = await read("disk", {
     limit: 2,
@@ -102,7 +117,9 @@ try {
     () => read("disk", { offset: 2, revision: "stale" }),
     /STALE_REVISION/,
   );
-  const revision = (await read()).revision;
+}
+
+async function checkInvalidEdits(ids, revision) {
   const rejectOp = (label, op) =>
     rejected(
       label,
@@ -147,12 +164,6 @@ try {
       }),
     /DEPENDENCY_OR_CLEAR/,
   );
-  const adapter = async (name, change) =>
-    call(name, {
-      change,
-      expectedRevision: (await read()).revision,
-      requestId: randomUUID(),
-    });
   await rejected(
     "shape dependency",
     () => adapter("edit_shape", { id: ids.ellipse, shape: "diamond" }),
@@ -176,6 +187,11 @@ try {
     () => adapter("edit_shape", { id: ids.line, detachFromFrame: ids.frame }),
     /FRAME_MISMATCH/,
   );
+}
+
+async function checkUpdates(ids) {
+  const find = async (key) =>
+    (await read("disk")).elements.find((e) => e.id === ids[key]);
   const patch = {
     x: 690,
     y: 470,
@@ -211,6 +227,9 @@ try {
   };
   await adapter("reshape_path", change);
   assert.deepEqual((await find("line")).points, change.points);
+}
+
+async function checkImage() {
   const out = path + ".png";
   await call("export_preview", {
     requestId: randomUUID(),
@@ -227,6 +246,9 @@ try {
   );
   assert.equal(picture.type, "image");
   assert.ok(picture.fileId);
+}
+
+async function checkWriteGuards(ids, revision) {
   await rejected(
     "stale edit",
     () =>
@@ -241,6 +263,9 @@ try {
     () => changes([{ op: "update", id: "missing", set: { x: 1 } }]),
     /NOT_FOUND|INVALID_INPUT/,
   );
+}
+
+async function checkGroups() {
   const added = await changes([
     {
       op: "add",
@@ -300,6 +325,11 @@ try {
       .filter((e) => pair.includes(e.id))
       .every((e) => e.groupIds.length === 0),
   );
+
+  return { pair, extra };
+}
+
+async function checkShapeChanges(extra) {
   for (const shape of ["rectangle", "diamond", "ellipse"]) {
     await adapter("edit_shape", { id: extra.free, shape });
     assert.equal(
@@ -319,6 +349,9 @@ try {
     (await read("disk")).elements.find((e) => e.id === extra.framed).frameId,
     null,
   );
+}
+
+async function checkDeletion(pair) {
   const req = { ids: pair, expectedRevision: (await read()).revision };
   const control = await bytes(path);
   const preview = await call("delete_elements", req);
@@ -345,6 +378,19 @@ try {
     (await read("disk")).elements.map((e) => e.id),
     remaining,
   );
+}
+
+try {
+  const { ids, disk } = await createElements();
+  await checkPagination(disk);
+  const { revision } = await read();
+  await checkInvalidEdits(ids, revision);
+  await checkUpdates(ids);
+  await checkImage();
+  await checkWriteGuards(ids, revision);
+  const { pair, extra } = await checkGroups();
+  await checkShapeChanges(extra);
+  await checkDeletion(pair);
   console.log("PASS", path);
 } finally {
   await client.close();

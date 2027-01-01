@@ -1,10 +1,13 @@
-import { boundedReview } from "./review.mjs";
-import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
 import { fresh, connect, bytes } from "./client.mjs";
+import { boundedReview } from "./review.mjs";
+
 const client = await connect();
 const path = fresh();
 const call = (name, args = {}) => client.run(name, { path, ...args });
+
 async function patch(operations) {
   const { data } = await call("read_drawing", { source: "live" });
   return (
@@ -15,6 +18,7 @@ async function patch(operations) {
     })
   ).data;
 }
+
 async function inspect(stage) {
   for (const format of ["png", "svg"]) {
     const out = path + "-" + stage + "." + format;
@@ -30,6 +34,7 @@ async function inspect(stage) {
   console.log("STAGE", stage, path, result.defects);
   return result;
 }
+
 try {
   await call("create_graph", {
     nodes: [{ id: "head", label: "Проверка изгиба" }],

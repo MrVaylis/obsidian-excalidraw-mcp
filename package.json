@@ -8,7 +8,9 @@
     "build": "tsc",
     "live": "npm run build && node test/live.mjs",
     "typecheck": "tsc --noEmit",
-    "contracts": "node --test test/contracts.test.mjs"
+    "contracts": "node --test test/contracts.test.mjs",
+    "format": "prettier --write src test scripts examples .github/workflows package.json tsconfig.json",
+    "format:check": "prettier --check src test scripts examples .github/workflows package.json tsconfig.json"
   },
   "type": "module",
   "dependencies": {
@@ -18,6 +20,7 @@
   },
   "devDependencies": {
     "@types/node": "22.20.8",
+    "prettier": "3.10.3",
     "typescript": "5.9.3"
   },
   "engines": {

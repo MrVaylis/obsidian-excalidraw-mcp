@@ -1,5 +1,6 @@
-import { smoothPath, type Point } from "./curves.js";
 import { z } from "zod";
+
+import { MAX_SEGMENTS, smoothPath, type Point } from "./curves.js";
 import { native } from "./native.js";
 
 const point = z.tuple([z.number(), z.number()]);
@@ -28,6 +29,7 @@ const element = z
   })
   .passthrough();
 export type Element = z.infer<typeof element>;
+
 export async function scene(
   path: string,
   source: "live" | "disk",
@@ -45,7 +47,7 @@ export async function scene(
       limit: 200,
       detail: "elements",
     });
-    if (failed) throw Error(JSON.stringify(result.error));
+    if (failed) throw new Error(JSON.stringify(result.error));
     const data = z
       .object({
         revision: z.string(),
@@ -53,18 +55,20 @@ export async function scene(
         elements: z.array(element),
       })
       .parse(result.data);
-    if (revision && data.revision !== revision) throw Error("STALE_REVISION");
+    if (revision && data.revision !== revision)
+      throw new Error("STALE_REVISION");
     revision = data.revision;
     elements.push(...data.elements);
     if (elements.length === data.total) return { revision, elements };
     if (!data.elements.length) break;
   }
-  throw Error("PAGE_LIMIT");
+  throw new Error("PAGE_LIMIT");
 }
 
 function turn(a: Point, b: Point, c: Point) {
   return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
+
 function crosses(a: Point, b: Point, c: Point, d: Point) {
   return turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
 }
@@ -81,6 +85,7 @@ function crossesAtVertex(
     (at[0] - a[0]) * (at[0] - b[0]) + (at[1] - a[1]) * (at[1] - b[1]) < 0;
   return interior && turn(a, b, prev) * turn(a, b, next) < 0;
 }
+
 function through(a: Point, b: Point, e: Element) {
   let lo = 0,
     hi = 1;
@@ -99,111 +104,138 @@ function through(a: Point, b: Point, e: Element) {
   }
   return lo < hi;
 }
-export function inspect(elements: Element[]) {
-  const boxes = elements.filter(
-    (e) =>
-      ["rectangle", "ellipse", "diamond", "image", "embeddable"].includes(
-        e.type,
-      ) ||
-      (e.type === "text" && !e.containerId),
+
+type Segment = { a: Point; b: Point; prev: Point | undefined; id: string };
+type Inspection = {
+  byId: Map<string, Element>;
+  obstacles: Element[];
+  segments: Segment[];
+  defects: Set<string>;
+  crossings: Set<string>;
+};
+
+function overlaps(left: Element, right: Element) {
+  return (
+    left.x < right.x + right.width &&
+    right.x < left.x + left.width &&
+    left.y < right.y + right.height &&
+    right.y < left.y + left.height
   );
-  const defects = new Set<string>(),
-    crossings = new Set<string>();
+}
+
+function outside(child: Element, parent: Element, margin = 0) {
+  return (
+    child.x < parent.x - margin ||
+    child.y < parent.y - margin ||
+    child.x + child.width > parent.x + parent.width + margin ||
+    child.y + child.height > parent.y + parent.height + margin
+  );
+}
+
+function checkContainers(item: Element, { byId, defects }: Inspection) {
+  if (item.frameId) {
+    const frame = byId.get(item.frameId);
+    if (!frame || outside(item, frame)) defects.add("frame " + item.id);
+  }
+  if (!item.containerId) return;
+  const container = byId.get(item.containerId);
+  if (!container?.boundElements?.some((bound) => bound.id === item.id)) {
+    defects.add("unbound " + item.id);
+  } else if (container.type !== "arrow" && outside(item, container, 1)) {
+    defects.add("overflow " + item.id);
+  }
+}
+
+function inspectRoute(
+  line: Element,
+  { byId: map, obstacles, segments, defects, crossings }: Inspection,
+) {
+  const ends = [line.startBinding?.elementId, line.endBinding?.elementId];
+  if (
+    line.type === "arrow" &&
+    ends.some(
+      (id) => !id || !map.get(id)?.boundElements?.some((t) => t.id === line.id),
+    )
+  )
+    defects.add("binding " + line.id);
+  const vertices: Point[] = (line.points ?? []).map(([x, y]) => [
+    x + line.x,
+    y + line.y,
+  ]);
+  const points =
+    line.roundness && !line.elbowed ? smoothPath(vertices) : vertices;
+  if (segments.length + points.length - 1 > MAX_SEGMENTS)
+    throw new Error("INSPECTION_SEGMENT_LIMIT");
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    for (const box of obstacles)
+      if (!ends.includes(box.id) && through(a, b, box))
+        defects.add("route " + line.id + " " + box.id);
+    const prev = points[i - 2];
+    for (const s of segments) {
+      if (s.id === line.id) continue;
+      if (
+        crosses(a, b, s.a, s.b) ||
+        crossesAtVertex(prev, a, b, s.a, s.b) ||
+        crossesAtVertex(s.prev, s.a, s.b, a, b)
+      )
+        crossings.add(s.id + " " + line.id);
+    }
+    segments.push({ a, b, prev, id: line.id });
+  }
+}
+
+function isBox(element: Element) {
+  return (
+    ["rectangle", "ellipse", "diamond", "image", "embeddable"].includes(
+      element.type,
+    ) ||
+    (element.type === "text" && !element.containerId)
+  );
+}
+
+function titleBounds(frame: Element) {
+  return {
+    ...frame,
+    y: frame.y - 24,
+    width: Math.min(frame.width, 12 + Array.from(frame.name!).length * 9),
+    height: 22,
+  };
+}
+
+export function inspect(elements: Element[]) {
+  const boxes = elements.filter(isBox);
   const titles = elements
     .filter((e) => e.type === "frame" && e.name)
-    .map((e) => ({
-      ...e,
-      y: e.y - 24,
-      width: Math.min(e.width, 12 + Array.from(e.name!).length * 9),
-      height: 22,
-    }));
-  for (const title of titles)
+    .map(titleBounds);
+  const defects = new Set<string>();
+  const crossings = new Set<string>();
+  const inspection: Inspection = {
+    byId: new Map(elements.map((e) => [e.id, e])),
+    obstacles: [...boxes, ...titles],
+    segments: [],
+    defects,
+    crossings,
+  };
+
+  for (const title of titles) {
     for (const box of boxes) {
-      if (
-        title.x < box.x + box.width &&
-        box.x < title.x + title.width &&
-        title.y < box.y + box.height &&
-        box.y < title.y + title.height
-      )
+      if (overlaps(title, box))
         defects.add("frame-title " + title.id + " " + box.id);
     }
-  const obstacles = [...boxes, ...titles];
-  const segments: {
-    a: Point;
-    b: Point;
-    prev: Point | undefined;
-    id: string;
-  }[] = [];
-  const map = new Map(elements.map((e) => [e.id, e]));
-  for (const [i, e] of boxes.entries())
-    for (const b of boxes.slice(i + 1)) {
-      if (
-        e.x < b.x + b.width &&
-        b.x < e.x + e.width &&
-        e.y < b.y + b.height &&
-        b.y < e.y + e.height
-      )
-        defects.add("overlap " + e.id + " " + b.id);
+  }
+  for (const [index, box] of boxes.entries()) {
+    for (let j = index + 1; j < boxes.length; j++) {
+      const other = boxes[j]!;
+      if (overlaps(box, other))
+        defects.add("overlap " + box.id + " " + other.id);
     }
-  for (const e of elements) {
-    if (e.frameId) {
-      const f = map.get(e.frameId);
-      if (
-        !f ||
-        e.x < f.x ||
-        e.y < f.y ||
-        e.x + e.width > f.x + f.width ||
-        e.y + e.height > f.y + f.height
-      )
-        defects.add("frame " + e.id);
-    }
-    if (e.containerId) {
-      const b = map.get(e.containerId);
-      if (!b || !b.boundElements?.some((t) => t.id === e.id))
-        defects.add("unbound " + e.id);
-      else if (
-        b.type !== "arrow" &&
-        (e.x < b.x - 1 ||
-          e.y < b.y - 1 ||
-          e.x + e.width > b.x + b.width + 1 ||
-          e.y + e.height > b.y + b.height + 1)
-      )
-        defects.add("overflow " + e.id);
-    }
-    if (e.type !== "arrow" && e.type !== "line") continue;
-    const ends = [e.startBinding?.elementId, e.endBinding?.elementId];
-    if (
-      e.type === "arrow" &&
-      ends.some(
-        (id) => !id || !map.get(id)?.boundElements?.some((t) => t.id === e.id),
-      )
-    )
-      defects.add("binding " + e.id);
-    const vertices: Point[] = (e.points ?? []).map(([x, y]) => [
-      x + e.x,
-      y + e.y,
-    ]);
-    const points = e.roundness && !e.elbowed ? smoothPath(vertices) : vertices;
-    if (segments.length + points.length - 1 > 8192)
-      throw Error("INSPECTION_SEGMENT_LIMIT");
-    for (let i = 1; i < points.length; i++) {
-      const a = points[i - 1]!,
-        b = points[i]!;
-      for (const box of obstacles)
-        if (!ends.includes(box.id) && through(a, b, box))
-          defects.add("route " + e.id + " " + box.id);
-      const prev = points[i - 2];
-      for (const s of segments) {
-        if (s.id === e.id) continue;
-        if (
-          crosses(a, b, s.a, s.b) ||
-          crossesAtVertex(prev, a, b, s.a, s.b) ||
-          crossesAtVertex(s.prev, s.a, s.b, a, b)
-        )
-          crossings.add(s.id + " " + e.id);
-      }
-      segments.push({ a, b, prev, id: e.id });
-    }
+  }
+  for (const item of elements) {
+    checkContainers(item, inspection);
+    if (item.type === "arrow" || item.type === "line")
+      inspectRoute(item, inspection);
   }
   return { defects: [...defects], crossings: [...crossings] };
 }

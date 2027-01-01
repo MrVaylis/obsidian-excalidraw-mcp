@@ -1,35 +1,31 @@
-import { execFileSync } from "node:child_process";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
-import assert from "node:assert/strict";
-const c = new Client({ name: "acceptance", version: "1" });
-await c.connect(
-  new StdioClientTransport({
-    command: process.execPath,
-    args: ["dist/index.js"],
-    env: { ...process.env },
-  }),
-);
+
+import { startClient } from "./client.mjs";
+import { selectFirst, closeTestTab } from "./view.mjs";
+
+const client = await startClient("acceptance");
+
 async function run(name, args) {
-  const r = await c.callTool({ name, arguments: args });
-  if (r.isError) throw Error(r.content[0].text);
-  if (args.inline) assert.equal(r.content[1]?.type, "image");
-  const a = JSON.parse(r.content[0].text);
-  console.log(name, JSON.stringify(a));
-  return a;
+  const result = await client.callTool({ name, arguments: args });
+  if (result.isError) throw new Error(result.content[0].text);
+  if (args.inline) assert.equal(result.content[1]?.type, "image");
+  const payload = JSON.parse(result.content[0].text);
+  console.log(name, JSON.stringify(payload));
+  return payload;
 }
+
 try {
-  const s = await run("status", {});
-  assert.equal(s.data.ready, true);
+  const status = await run("status", {});
+  assert.equal(status.data.ready, true);
   if (process.argv.includes("--create")) {
     const folder = process.env.EA_TEST_FOLDER;
     assert.ok(folder);
-    const base = "ea-smoke-" + randomUUID(),
-      path = folder + "/" + base + ".excalidraw.md",
-      out = folder + "/" + base + ".png";
+    const base = "ea-smoke-" + randomUUID();
+    const path = folder + "/" + base + ".excalidraw.md";
+    const out = folder + "/" + base + ".png";
     console.log(path, out);
     const graph = JSON.parse(await readFile("examples/graph.json", "utf8"));
     graph.nodes[0].label = "Карта\nПроект";
@@ -42,15 +38,7 @@ try {
     await run("open_drawing", { path });
     await assert.rejects(run("selection", { path }), /Select elements/);
     if (process.argv.includes("--select")) {
-      const code =
-        "const view=app.workspace.activeLeaf.view;if(view.file?.path!==" +
-        JSON.stringify(path) +
-        ')throw Error("wrong view");const api=view.excalidrawAPI;api.updateScene({appState:{selectedElementIds:{[api.getSceneElements()[0].id]:true}}});';
-      execFileSync(
-        process.env.OBSIDIAN_BIN,
-        ["vault=" + process.env.OBSIDIAN_VAULT_ID, "eval", "code=" + code],
-        { windowsHide: true },
-      );
+      selectFirst(path);
       await run("selection", { path });
     }
     const live = await run("read_drawing", { path, source: "live" });
@@ -76,16 +64,7 @@ try {
       "Проверено",
     );
     if (process.argv.includes("--select")) {
-      const code =
-        "const leaf=app.workspace.activeLeaf;const v=leaf.view;if(v.file?.path!==" +
-        JSON.stringify(path) +
-        ')throw Error("wrong view");if(v.isSaveInProgress()||v.semaphores.dirty||v.semaphores.isEditingText)throw Error("busy");leaf.detach();return await Promise.resolve("closed")';
-      const closed = execFileSync(
-        process.env.OBSIDIAN_BIN,
-        ["vault=" + process.env.OBSIDIAN_VAULT_ID, "eval", "code=" + code],
-        { encoding: "utf8", windowsHide: true },
-      );
-      assert.match(closed, /=> closed/);
+      closeTestTab(path);
       await run("open_drawing", { path });
       const reopened = await run("read_drawing", { path, source: "live" });
       assert.equal(
@@ -116,5 +95,5 @@ try {
     );
   }
 } finally {
-  await c.close();
+  await client.close();
 }

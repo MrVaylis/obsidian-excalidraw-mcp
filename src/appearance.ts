@@ -1,34 +1,9 @@
+import { z } from "zod";
+
 import { plainDrawing } from "./format.js";
 import { safePath } from "./guard.js";
-import { z } from "zod";
-import { native } from "./native.js";
+import type { native as dispatch } from "./native.js";
 
-type State = {
-  theme: string;
-  zoom: { value: number };
-  width: number;
-  height: number;
-  scrollX: number;
-  scrollY: number;
-};
-type View = {
-  file: { path: string };
-  setTheme(theme: string): void;
-  excalidrawData: { disableCompression: boolean };
-  setDirty(): void;
-  forceSave(): Promise<void>;
-  excalidrawAPI: { getAppState(): State; updateScene(data: object): void };
-};
-declare const app: {
-  workspace: {
-    revealLeaf(leaf: object): Promise<void>;
-    setActiveLeaf(leaf: object, options: object): void;
-    getLeavesOfType(type: string): { id: string; view: View }[];
-  };
-};
-declare const ExcalidrawAutomate: {
-  getSceneFromFile(file: object): Promise<{ appState: State }>;
-};
 async function setAppearance(encoded: string) {
   const { path, viewId, theme, preservePlain } = JSON.parse(
     new TextDecoder().decode(
@@ -38,16 +13,16 @@ async function setAppearance(encoded: string) {
   const leaf = app.workspace
     .getLeavesOfType("excalidraw")
     .find((l) => l.id === viewId);
-  if (!leaf || leaf.view.file.path !== path) throw Error("VIEW_MISMATCH");
+  if (!leaf || leaf.view.file.path !== path) throw new Error("VIEW_MISMATCH");
   await app.workspace.revealLeaf(leaf);
   app.workspace.setActiveLeaf(leaf, { focus: true });
   const v = leaf.view;
-  if (!v || v.file.path !== path) throw Error("VIEW_MISMATCH");
+  if (!v || v.file.path !== path) throw new Error("VIEW_MISMATCH");
   // При открытии несжатой сцены плагин может сам запланировать сохранение.
   if (preservePlain) v.excalidrawData.disableCompression = true;
   const api = v.excalidrawAPI;
   for (let attempt = 0; attempt < 4; attempt++) {
-    if (v.file.path !== path) throw Error("VIEW_MISMATCH");
+    if (v.file.path !== path) throw new Error("VIEW_MISMATCH");
     const s = api.getAppState();
     if (theme) v.setTheme(theme);
     const delta = 0.5 * (1 - 1 / s.zoom.value);
@@ -61,24 +36,26 @@ async function setAppearance(encoded: string) {
     await new Promise((resolve) => setTimeout(resolve, 350));
     if (api.getAppState().zoom.value === 1) break;
   }
-  if (api.getAppState().zoom.value !== 1) throw Error("VIEW_NOT_UPDATED");
+  if (api.getAppState().zoom.value !== 1) throw new Error("VIEW_NOT_UPDATED");
   if (theme) {
-    if (v.file.path !== path) throw Error("VIEW_MISMATCH");
+    if (v.file.path !== path) throw new Error("VIEW_MISMATCH");
     v.setDirty();
     await v.forceSave();
     await new Promise((resolve) => setTimeout(resolve, 300));
     const disk = (await ExcalidrawAutomate.getSceneFromFile(v.file)).appState;
     if (disk.theme !== theme || disk.zoom?.value !== 1)
-      throw Error("APPEARANCE_NOT_SAVED");
+      throw new Error("APPEARANCE_NOT_SAVED");
   }
   if (
     api.getAppState().zoom.value !== 1 ||
     (theme && api.getAppState().theme !== theme)
   )
-    throw Error("VIEW_NOT_UPDATED");
+    throw new Error("VIEW_NOT_UPDATED");
   return "verified";
 }
+
 export async function open(
+  native: typeof dispatch,
   path: string,
   view?: string,
   theme?: "light" | "dark",
@@ -97,7 +74,8 @@ export async function open(
     path,
     code: "(" + setAppearance.toString() + ")('" + payload + "')",
   });
-  if (checked.result.data !== "verified") throw Error("APPEARANCE_UNVERIFIED");
+  if (checked.result.data !== "verified")
+    throw new Error("APPEARANCE_UNVERIFIED");
   return native("read", {
     path,
     view: viewId,

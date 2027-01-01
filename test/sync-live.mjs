@@ -1,24 +1,28 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { stat, readdir, readFile, copyFile, constants } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { stat, readdir, readFile, copyFile, constants } from "node:fs/promises";
+
 import { digest } from "../dist/guard.js";
-import { randomUUID } from "node:crypto";
-import assert from "node:assert/strict";
 import { fresh, connect, bytes } from "./client.mjs";
+
 function semantic({ version, versionNonce, updated, ...fields }) {
   return fields;
 }
-const path = fresh(),
-  desired = {
-    nodes: [
-      { id: "a", label: "Начало" },
-      { id: "b", label: "Ветка" },
-    ],
-    edges: [{ id: "ab", from: "a", to: "b" }],
-  };
+
+const path = fresh();
+const desired = {
+  nodes: [
+    { id: "a", label: "Начало" },
+    { id: "b", label: "Ветка" },
+  ],
+  edges: [{ id: "ab", from: "a", to: "b" }],
+};
 let client = await connect();
 const call = (name, args) => client.run(name, { path, ...args });
 const preview = () => call("sync_graph", { desired });
+
 async function apply(replan = true) {
   await new Promise((resolve) => setTimeout(resolve, 750));
   try {
@@ -35,15 +39,22 @@ async function apply(replan = true) {
     throw error;
   }
 }
-try {
-  const dir = join(
-    homedir(),
-    ".obsidian-excalidraw-mcp",
-    digest(resolve(process.env.OBSIDIAN_VAULT_PATH)),
-  );
-  const file = join(dir, digest(path) + ".json");
-  const first = await apply();
-  await call("open_drawing", {});
+const dir = join(
+  homedir(),
+  ".obsidian-excalidraw-mcp",
+  digest(resolve(process.env.OBSIDIAN_VAULT_PATH)),
+);
+const file = join(dir, digest(path) + ".json");
+const edit = async (id, set) => {
+  const live = await call("read_drawing", { source: "live" });
+  await call("apply_edits", {
+    requestId: randomUUID(),
+    expectedRevision: live.data.revision,
+    operations: [{ op: "update", id, set }],
+  });
+};
+
+async function verifyRecovery(first) {
   const oldMap = await readFile(file);
   await client.close();
   client = await connect(["--import", "./test/interrupt-map.mjs"]);
@@ -86,14 +97,59 @@ try {
   const before = await bytes(path);
   assert.deepEqual((await preview()).operations, []);
   assert.deepEqual(before, await bytes(path));
-  const edit = async (id, set) => {
-    const live = await call("read_drawing", { source: "live" });
-    await call("apply_edits", {
+}
+
+async function restoreBackup() {
+  const backup = (await readdir(dir)).find(
+    (name) => name.startsWith(digest(path)) && name.endsWith(".bak"),
+  );
+  const restored = fresh();
+  const dest = join(process.env.OBSIDIAN_VAULT_PATH, restored);
+  await copyFile(join(dir, backup), dest, constants.COPYFILE_EXCL);
+  assert.deepEqual(await bytes(restored), await readFile(join(dir, backup)));
+  await assert.rejects(
+    copyFile(join(dir, backup), dest, constants.COPYFILE_EXCL),
+    { code: "EEXIST" },
+  );
+
+  return restored;
+}
+
+async function changeBranch() {
+  desired.nodes.push({ id: "c", label: "Лист" });
+  desired.edges.push({ id: "bc", from: "b", to: "c" });
+  const branched = await apply();
+  desired.edges[1].from = "a";
+  await apply();
+  desired.edges.pop();
+  await apply();
+  desired.nodes.pop();
+  const deletion = await preview();
+  assert.deepEqual(
+    deletion.remove.sort(),
+    [branched.idMap.c, branched.labels.c].sort(),
+  );
+  const control = await bytes(path);
+  await assert.rejects(
+    call("sync_graph", {
+      desired,
+      confirm: deletion.confirm,
+      allowDelete: [branched.idMap.c],
       requestId: randomUUID(),
-      expectedRevision: live.data.revision,
-      operations: [{ op: "update", id, set }],
-    });
-  };
+    }),
+    /PLAN_MISMATCH/,
+  );
+  assert.deepEqual(await bytes(path), control);
+  await apply();
+
+  return deletion;
+}
+
+try {
+  const first = await apply();
+  await call("open_drawing", {});
+
+  await verifyRecovery(first);
   const manual = await call("apply_edits", {
     requestId: randomUUID(),
     expectedRevision: (await call("read_drawing", { source: "live" })).data
@@ -123,46 +179,14 @@ try {
   desired.nodes[1].label = "Название";
   const renamed = await apply();
   assert.deepEqual(first.idMap, renamed.idMap);
-  const backup = (await readdir(dir)).find(
-    (name) => name.startsWith(digest(path)) && name.endsWith(".bak"),
-  );
-  const restored = fresh();
-  const dest = join(process.env.OBSIDIAN_VAULT_PATH, restored);
-  await copyFile(join(dir, backup), dest, constants.COPYFILE_EXCL);
-  assert.deepEqual(await bytes(restored), await readFile(join(dir, backup)));
-  await assert.rejects(
-    copyFile(join(dir, backup), dest, constants.COPYFILE_EXCL),
-    { code: "EEXIST" },
-  );
+
+  const restored = await restoreBackup();
   const saved = await call("read_drawing", { source: "disk" });
   const root = saved.data.elements.find((e) => e.id === first.idMap.a);
   assert.equal(root.x, -155);
   assert.equal(root.strokeColor, "#333333");
-  desired.nodes.push({ id: "c", label: "Лист" });
-  desired.edges.push({ id: "bc", from: "b", to: "c" });
-  const branched = await apply();
-  desired.edges[1].from = "a";
-  await apply();
-  desired.edges.pop();
-  await apply();
-  desired.nodes.pop();
-  const deletion = await preview();
-  assert.deepEqual(
-    deletion.remove.sort(),
-    [branched.idMap.c, branched.labels.c].sort(),
-  );
-  const control = await bytes(path);
-  await assert.rejects(
-    call("sync_graph", {
-      desired,
-      confirm: deletion.confirm,
-      allowDelete: [branched.idMap.c],
-      requestId: randomUUID(),
-    }),
-    /PLAN_MISMATCH/,
-  );
-  assert.deepEqual(await bytes(path), control);
-  await apply();
+
+  const deletion = await changeBranch();
   const final = await snapshot();
   assert.ok(final.every((e) => !deletion.remove.includes(e.id)));
   assert.deepEqual(

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+
 import { pluginReport } from "../scripts/plugin-report.mjs";
 
 test("release monitor detects another stable version without changing the plugin", () => {
@@ -17,6 +18,7 @@ test("release monitor detects another stable version without changing the plugin
   ])
     assert.throws(() => pluginReport({ ...stable, ...invalid }));
 });
+
 test("submodule examples keep path identities, pins and terminal states distinct", async () => {
   const { root, occurrences } = JSON.parse(
     await readFile("examples/submodules.json", "utf8"),

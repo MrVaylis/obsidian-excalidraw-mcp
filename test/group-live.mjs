@@ -1,7 +1,8 @@
-import { connect, fresh } from "./client.mjs";
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import assert from "node:assert/strict";
+import { connect, fresh } from "./client.mjs";
+
 const path = fresh();
 const client = await connect();
 const call = (name, args) => client.run(name, { path, ...args });
@@ -13,6 +14,7 @@ const patch = async (op) =>
     expectedRevision: (await read()).revision,
     operations: [op],
   });
+
 try {
   await call("create_graph", {
     nodes: [{ id: "a", label: "Group test" }],

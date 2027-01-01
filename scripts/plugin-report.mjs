@@ -7,7 +7,7 @@ export function pluginReport(release) {
     release.prerelease !== false ||
     !/^v?\d+\.\d+\.\d+$/.test(release.tag_name ?? "")
   )
-    throw Error("Expected a stable plugin release");
+    throw new Error("Expected a stable plugin release");
   const baseline = "2.30.2";
   const latest = release.tag_name.replace(/^v/, "");
   const changed = latest !== baseline;
@@ -16,13 +16,7 @@ export function pluginReport(release) {
     : "No plugin change detected.";
   return {
     changed,
-    summary:
-      "Stable Excalidraw " +
-      latest +
-      ". Tested baseline " +
-      baseline +
-      ". " +
-      action,
+    summary: `Stable Excalidraw ${latest}. Tested baseline ${baseline}. ${action}`,
   };
 }
 if (

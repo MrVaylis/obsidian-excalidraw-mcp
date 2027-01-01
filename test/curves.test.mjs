@@ -1,5 +1,6 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
+import { test } from "node:test";
+
 import { inspect } from "../dist/scene.js";
 
 const path = {
@@ -15,15 +16,18 @@ const path = {
   ],
 };
 const curve = { ...path, roundness: { type: 2 } };
+
 function probe(y) {
   return { id: "probe", type: "rectangle", x: 145, y, width: 10, height: 6 };
 }
+
 test("a bend hits a box that the chord misses, and avoids a box on the chord", () => {
   assert.deepEqual(inspect([curve, probe(109)]).defects, ["route wave probe"]);
   assert.deepEqual(inspect([path, probe(109)]).defects, []);
   assert.deepEqual(inspect([curve, probe(97)]).defects, []);
   assert.deepEqual(inspect([path, probe(97)]).defects, ["route wave probe"]);
 });
+
 test("curve crossing is separate from route defects", () => {
   const line = {
     id: "vertical",
@@ -41,6 +45,7 @@ test("curve crossing is separate from route defects", () => {
   });
   assert.deepEqual(inspect([path, line]).crossings, []);
 });
+
 test("frame titles and child bounds use distinct regions", () => {
   const frame = {
     type: "frame",
@@ -92,6 +97,7 @@ test("a crossing at an exact subdivision vertex counts once; a tangent does not"
     [],
   );
 });
+
 test("bounded review returns diagnostics on no progress and caps improving retries", async () => {
   const { boundedReview } = await import("./review.mjs");
   for (const [counts, status] of [

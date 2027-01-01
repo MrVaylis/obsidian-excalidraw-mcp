@@ -1,5 +1,9 @@
 export type Point = [number, number];
 
+export const MAX_SEGMENTS = 8192;
+const MAX_DEPTH = 10;
+const FLATNESS_TOLERANCE = 0.25;
+
 function mid(a: Point, b: Point): Point {
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
@@ -22,8 +26,12 @@ function flatten(
   result: Point[],
   depth = 0,
 ) {
-  if (depth >= 10 || Math.max(distance(b, a, d), distance(c, a, d)) <= 0.25) {
-    if (result.length >= 8193) throw Error("INSPECTION_SEGMENT_LIMIT");
+  if (
+    depth >= MAX_DEPTH ||
+    Math.max(distance(b, a, d), distance(c, a, d)) <= FLATNESS_TOLERANCE
+  ) {
+    if (result.length > MAX_SEGMENTS)
+      throw new Error("INSPECTION_SEGMENT_LIMIT");
     result.push(d);
     return;
   }

@@ -2,12 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "apiVersion",
-    "command",
-    "requestId",
-    "path"
-  ],
+  "required": ["apiVersion", "command", "requestId", "path"],
   "properties": {
     "apiVersion": {
       "const": 1
@@ -40,10 +35,7 @@
       "maxItems": 100,
       "items": {
         "type": "object",
-        "required": [
-          "id",
-          "icon"
-        ],
+        "required": ["id", "icon"],
         "additionalProperties": false,
         "properties": {
           "id": {
@@ -82,9 +74,7 @@
   "$defs": {
     "skeleton": {
       "type": "object",
-      "required": [
-        "type"
-      ],
+      "required": ["type"],
       "additionalProperties": false,
       "properties": {
         "x": {
@@ -128,10 +118,7 @@
           "type": "boolean"
         },
         "link": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "text": {
           "type": "string"
@@ -168,10 +155,7 @@
           ]
         },
         "roundness": {
-          "type": [
-            "object",
-            "null"
-          ]
+          "type": ["object", "null"]
         },
         "label": {
           "type": "object"
@@ -197,16 +181,10 @@
           "type": "object"
         },
         "startArrowhead": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "endArrowhead": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "children": {
           "type": "array",
@@ -215,10 +193,7 @@
           }
         },
         "name": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       }
     },
@@ -226,11 +201,7 @@
       "oneOf": [
         {
           "type": "object",
-          "required": [
-            "op",
-            "id",
-            "icon"
-          ],
+          "required": ["op", "id", "icon"],
           "additionalProperties": false,
           "properties": {
             "op": {
@@ -268,10 +239,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "op",
-            "elements"
-          ],
+          "required": ["op", "elements"],
           "additionalProperties": false,
           "properties": {
             "op": {
@@ -288,11 +256,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "op",
-            "id",
-            "set"
-          ],
+          "required": ["op", "id", "set"],
           "additionalProperties": false,
           "properties": {
             "op": {
@@ -346,10 +310,7 @@
                   "type": "boolean"
                 },
                 "link": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "text": {
                   "type": "string"
@@ -376,10 +337,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "op",
-            "ids"
-          ],
+          "required": ["op", "ids"],
           "additionalProperties": false,
           "properties": {
             "op": {
@@ -392,20 +350,13 @@
               }
             },
             "children": {
-              "enum": [
-                "delete",
-                "detach"
-              ]
+              "enum": ["delete", "detach"]
             }
           }
         },
         {
           "type": "object",
-          "required": [
-            "op",
-            "from",
-            "to"
-          ],
+          "required": ["op", "from", "to"],
           "additionalProperties": false,
           "properties": {
             "op": {
@@ -430,10 +381,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "op",
-            "ids"
-          ],
+          "required": ["op", "ids"],
           "additionalProperties": false,
           "properties": {
             "op": {
@@ -449,11 +397,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "op",
-            "ids",
-            "groupId"
-          ],
+          "required": ["op", "ids", "groupId"],
           "additionalProperties": false,
           "properties": {
             "op": {
@@ -472,10 +416,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "op",
-            "asset"
-          ],
+          "required": ["op", "asset"],
           "additionalProperties": false,
           "properties": {
             "op": {
@@ -507,10 +448,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "op",
-            "id"
-          ],
+          "required": ["op", "id"],
           "additionalProperties": false,
           "properties": {
             "op": {
@@ -520,10 +458,7 @@
               "type": "string"
             },
             "label": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": ["string", "null"],
               "maxLength": 80
             },
             "tags": {
@@ -545,23 +480,16 @@
           },
           "anyOf": [
             {
-              "required": [
-                "label"
-              ]
+              "required": ["label"]
             },
             {
-              "required": [
-                "tags"
-              ]
+              "required": ["tags"]
             }
           ]
         },
         {
           "type": "object",
-          "required": [
-            "op",
-            "text"
-          ],
+          "required": ["op", "text"],
           "additionalProperties": false,
           "properties": {
             "op": {

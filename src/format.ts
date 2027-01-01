@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+
 import { z } from "zod";
 
 export function drawingFormat(markdown: string) {
@@ -8,6 +9,7 @@ export function drawingFormat(markdown: string) {
   if (matches.length !== 1) return undefined;
   return matches[0]?.[1];
 }
+
 export async function plainDrawing(path: string) {
   const text = await readFile(path, "utf8").catch((error) => {
     if (error.code === "ENOENT") return "";
@@ -17,27 +19,6 @@ export async function plainDrawing(path: string) {
 }
 
 type Target = { path: string; viewId: string; revision: string };
-type View = {
-  file: { path: string };
-  isSaveInProgress(): boolean;
-  semaphores: { dirty: boolean; isEditingText: boolean };
-  excalidrawData: { disableCompression: boolean };
-  setDirty(): void;
-  save(
-    force: boolean,
-    preventReload: boolean,
-    override: boolean,
-  ): Promise<void>;
-};
-declare const app: {
-  workspace: { getLeavesOfType(type: string): { id: string; view: View }[] };
-};
-declare const ExcalidrawAutomate: {
-  executeCLI(
-    request: object,
-  ): Promise<{ ok: boolean; data: { revision: string } }>;
-};
-
 // Сериализацию выполняет только плагин в той же вкладке и на подтверждённой ревизии.
 async function savePlain(encoded: string) {
   const { path, viewId, revision } = JSON.parse(
@@ -65,7 +46,7 @@ async function savePlain(encoded: string) {
     v.semaphores.dirty ||
     v.semaphores.isEditingText
   )
-    throw Error("PLAIN_VIEW_CHANGED");
+    throw new Error("PLAIN_VIEW_CHANGED");
   const data = v.excalidrawData;
   const previous = data.disableCompression;
   try {

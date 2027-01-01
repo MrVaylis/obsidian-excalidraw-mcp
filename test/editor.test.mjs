@@ -1,11 +1,13 @@
-import test from "node:test";
 import assert from "node:assert/strict";
-import { edit } from "../dist/editor.js";
-import { inspect } from "../dist/scene.js";
-import { relative, safePath } from "../dist/guard.js";
 import { mkdtemp, realpath, symlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import test from "node:test";
+
+import { edit } from "../dist/editor.js";
+import { relative, safePath } from "../dist/guard.js";
+import { inspect } from "../dist/scene.js";
+
 const box = { x: 0, y: 0, id: "b", type: "rectangle", width: 100, height: 100 };
 const shapes = ["rectangle", "ellipse", "diamond"].map((type) => ({
   ...box,
@@ -46,6 +48,7 @@ for (const op of [
     assert.throws(() => edit.parse({ ...op, unknown: true }));
   });
 }
+
 test("reject unsafe operations", () => {
   for (const op of [
     { op: "clear" },
@@ -56,6 +59,7 @@ test("reject unsafe operations", () => {
   ])
     assert.throws(() => edit.parse(op));
 });
+
 test("detect damaged scenes", () => {
   const label = { ...box, type: "text", containerId: "b", id: "l" };
   const parent = { ...box, boundElements: [{ id: "l" }] };
@@ -90,6 +94,7 @@ test("detect damaged scenes", () => {
     assert.ok(result.defects.some((d) => d.startsWith(kind)));
   assert.equal(result.crossings.length, 1);
 });
+
 test("reject junction and device paths", async (t) => {
   for (const p of [
     "CON.png",
@@ -106,6 +111,7 @@ test("reject junction and device paths", async (t) => {
   await symlink(tmpdir(), join(dir, "alias"), "junction");
   await assert.rejects(safePath(dir, "alias/file"));
 });
+
 test("line bounds include intermediate bends and negative offsets", async () => {
   const { normalizeEdit } = await import("../dist/editor.js");
   const item = {

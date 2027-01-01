@@ -1,19 +1,22 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import {
   realpath,
   mkdtemp,
   mkdir,
-  writeFile,
+  copyFile,
   readFile,
   readdir,
   rm,
 } from "node:fs/promises";
-import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
 import { parse } from "../dist/native.js";
+
 const graph = JSON.parse(await readFile("examples/graph.json", "utf8"));
 const ok = {
   apiVersion: 1,
@@ -24,6 +27,7 @@ const ok = {
   mutation: "applied",
   persistence: "saved",
 };
+
 test("save receipt checks", () => {
   assert.equal(parse("apply", JSON.stringify(ok), "a").failed, false);
   for (const persistence of ["unknown", "unsaved", "not-applicable"])
@@ -36,38 +40,20 @@ test("save receipt checks", () => {
   assert.throws(() => parse("read", JSON.stringify(ok)));
   assert.throws(() => parse("apply", "not json"));
 });
+
 test("MCP stdio session", async (t) => {
   const dir = await realpath(
     await mkdtemp(join(tmpdir(), "vault with spaces ")),
   );
   await mkdir(join(dir, ".obsidian"));
   const bin = join(dir, "fake-cli.cjs");
-  await writeFile(
-    bin,
-    `#!/usr/bin/env node
-const [vault,cmd,file]=process.argv.slice(2);
-if(cmd==="eval"){console.log("=> verified");process.exit(0)}
-if(cmd==="vault"){console.log(__dirname);process.exit(0)}
-const action=cmd.split(":")[1];
-if(["schema","status"].includes(action)){
- const name=action==="schema"?JSON.parse(file.slice(5)).action:null;
- const data=name?{command:name,jsonSchema:require(process.cwd()+"/test/schemas/"+name+".json"),inputLimitBytes:2097152}:{apiVersion:1,vault:require("path").basename(__dirname),ready:true,converter:true,nativeCLI:true,version:"2.30.2"};
- console.log(JSON.stringify({apiVersion:1,command:action,ok:true,status:"completed",mutation:"not-applied",persistence:"not-applicable",data}));
- process.exit(0);
-}
-const arg=file?JSON.parse(require('fs').readFileSync(require('path').join(__dirname,file.slice(6)))):{};
-if(vault!=='vault=Test vault'||(file&&arg.apiVersion!==1)) process.exit(2);
-const command=cmd.split(':')[1];
-const stale=arg.expectedRevision==='old';
-console.log(JSON.stringify({apiVersion:1,command,ok:!stale,status:stale?'failed':'completed',mutation:stale?'not-applied':'applied',persistence:'saved',requestId:arg.requestId,error:stale?{code:'STALE_REVISION'}:undefined,data:{...arg,viewId:"test"}}));`,
-    { mode: 0o700 },
-  );
-  const c = new Client({ name: "test", version: "1" });
+  await copyFile(new URL("./fixtures/cli.cjs", import.meta.url), bin);
+  const client = new Client({ name: "test", version: "1" });
   t.after(async () => {
-    await c.close();
+    await client.close();
     await rm(dir, { recursive: true, force: true });
   });
-  await c.connect(
+  await client.connect(
     new StdioClientTransport({
       command: process.execPath,
       args: ["dist/index.js"],
@@ -86,22 +72,23 @@ console.log(JSON.stringify({apiVersion:1,command,ok:!stale,status:stale?'failed'
         "skills/obsidian-excalidraw/SKILL.md",
         "utf8",
       );
-      assert.equal(c.getInstructions(), expected);
-      const { resources } = await c.listResources();
+      assert.equal(client.getInstructions(), expected);
+      const { resources } = await client.listResources();
       assert.equal(resources.length, 1);
-      const { contents } = await c.readResource({ uri: resources[0].uri });
+      const { contents } = await client.readResource({ uri: resources[0].uri });
+      assert.ok("text" in contents[0]);
       assert.equal(contents[0].text, expected);
       await assert.rejects(
-        c.readResource({ uri: "skill://obsidian-excalidraw/other" }),
+        client.readResource({ uri: "skill://obsidian-excalidraw/other" }),
       );
     },
   );
-  const call = (name, args) => c.callTool({ name, arguments: args });
+  const call = (name, args) => client.callTool({ name, arguments: args });
   const read = (r) => JSON.parse(r.content[0].text);
   const path = "Maps/Карта 1.excalidraw.md",
     requestId = "a";
   await t.test("all tools have Codex-compatible array schemas", async () => {
-    const { tools } = await c.listTools();
+    const { tools } = await client.listTools();
     assert.equal(tools.length, 15);
     function visit(schema) {
       if (!schema || typeof schema !== "object") return;

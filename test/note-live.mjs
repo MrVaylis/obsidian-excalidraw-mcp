@@ -1,11 +1,14 @@
-import { connect, fresh } from "./client.mjs";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
-import assert from "node:assert/strict";
+
+import { connect, fresh } from "./client.mjs";
+
 const client = await connect(),
   path = fresh(),
   note = path.replace(".excalidraw.md", "-note.md");
+
 try {
   await writeFile(
     join(process.env.OBSIDIAN_VAULT_PATH, note),

@@ -2,13 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "apiVersion",
-    "command",
-    "requestId",
-    "path",
-    "out"
-  ],
+  "required": ["apiVersion", "command", "requestId", "path", "out"],
   "properties": {
     "apiVersion": {
       "const": 1
@@ -77,11 +71,7 @@
       "additionalProperties": false,
       "properties": {
         "default": {
-          "enum": [
-            "original",
-            "thumbnail",
-            "placeholder"
-          ]
+          "enum": ["original", "thumbnail", "placeholder"]
         },
         "thumbnailMaxDimension": {
           "type": "integer",
@@ -103,16 +93,10 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": [
-              "mode"
-            ],
+            "required": ["mode"],
             "properties": {
               "mode": {
-                "enum": [
-                  "original",
-                  "thumbnail",
-                  "placeholder"
-                ]
+                "enum": ["original", "thumbnail", "placeholder"]
               },
               "ids": {
                 "type": "array",
@@ -149,24 +133,16 @@
             },
             "anyOf": [
               {
-                "required": [
-                  "ids"
-                ]
+                "required": ["ids"]
               },
               {
-                "required": [
-                  "tags"
-                ]
+                "required": ["tags"]
               },
               {
-                "required": [
-                  "mimeTypes"
-                ]
+                "required": ["mimeTypes"]
               },
               {
-                "required": [
-                  "maxBytes"
-                ]
+                "required": ["maxBytes"]
               }
             ]
           }
