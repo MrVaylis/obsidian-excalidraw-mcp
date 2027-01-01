@@ -17,7 +17,11 @@ type View = {
   excalidrawAPI: { getAppState(): State; updateScene(data: object): void };
 };
 declare const app: {
-  workspace: { getLeavesOfType(type: string): { id: string; view: View }[] };
+  workspace: {
+    revealLeaf(leaf: object): Promise<void>;
+    setActiveLeaf(leaf: object, options: object): void;
+    getLeavesOfType(type: string): { id: string; view: View }[];
+  };
 };
 declare const ExcalidrawAutomate: {
   getSceneFromFile(file: object): Promise<{ appState: State }>;
@@ -28,23 +32,32 @@ async function setAppearance(encoded: string) {
       Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)),
     ),
   );
-  const v = app.workspace
+  const leaf = app.workspace
     .getLeavesOfType("excalidraw")
-    .find((l) => l.id === viewId)?.view;
+    .find((l) => l.id === viewId);
+  if (!leaf || leaf.view.file.path !== path) throw Error("VIEW_MISMATCH");
+  await app.workspace.revealLeaf(leaf);
+  app.workspace.setActiveLeaf(leaf, { focus: true });
+  const v = leaf.view;
   if (!v || v.file.path !== path) throw Error("VIEW_MISMATCH");
   const api = v.excalidrawAPI;
-  const s = api.getAppState();
-  if (theme) v.setTheme(theme);
-  const delta = 0.5 * (1 - 1 / s.zoom.value);
-  api.updateScene({
-    appState: {
-      zoom: { value: 1 },
-      scrollX: s.scrollX + s.width * delta,
-      scrollY: s.scrollY + s.height * delta,
-    },
-  });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (v.file.path !== path) throw Error("VIEW_MISMATCH");
+    const s = api.getAppState();
+    if (theme) v.setTheme(theme);
+    const delta = 0.5 * (1 - 1 / s.zoom.value);
+    api.updateScene({
+      appState: {
+        zoom: { value: 1 },
+        scrollX: s.scrollX + s.width * delta,
+        scrollY: s.scrollY + s.height * delta,
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    if (api.getAppState().zoom.value === 1) break;
+  }
+  if (api.getAppState().zoom.value !== 1) throw Error("VIEW_NOT_UPDATED");
   if (theme) {
-    await new Promise((resolve) => setTimeout(resolve, 300));
     if (v.file.path !== path) throw Error("VIEW_MISMATCH");
     v.setDirty();
     await v.forceSave();

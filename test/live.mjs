@@ -75,6 +75,29 @@ try {
       read.data.elements.find((e) => e.id === label.id).text,
       "Проверено",
     );
+    if (process.argv.includes("--select")) {
+      const code =
+        "const leaf=app.workspace.activeLeaf;const v=leaf.view;if(v.file?.path!==" +
+        JSON.stringify(path) +
+        ')throw Error("wrong view");if(v.isSaveInProgress()||v.semaphores.dirty||v.semaphores.isEditingText)throw Error("busy");leaf.detach();return await Promise.resolve("closed")';
+      const closed = execFileSync(
+        process.env.OBSIDIAN_BIN,
+        ["vault=" + process.env.OBSIDIAN_VAULT_ID, "eval", "code=" + code],
+        { encoding: "utf8", windowsHide: true },
+      );
+      assert.match(closed, /=> closed/);
+      await run("open_drawing", { path });
+      const reopened = await run("read_drawing", { path, source: "live" });
+      assert.equal(
+        reopened.data.elements.find((e) => e.id === label.id).text,
+        "Проверено",
+      );
+      const after = await run("read_drawing", { path, source: "disk" });
+      assert.deepEqual(
+        after.data.elements.map((e) => e.id),
+        read.data.elements.map((e) => e.id),
+      );
+    }
     await run("export_preview", {
       path,
       out: out.replace(".png", ".svg"),
