@@ -72,6 +72,7 @@ Set OBSIDIAN_BIN, OBSIDIAN_VAULT_PATH, OBSIDIAN_VAULT_ID and EA_TEST_FOLDER (an 
 ```sh
 npm run live
 npm run live -- --create --select
+node test/group-live.mjs
 node test/shapes-live.mjs
 node test/note-live.mjs
 node test/sync-live.mjs

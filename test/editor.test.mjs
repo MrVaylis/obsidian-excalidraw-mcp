@@ -106,3 +106,19 @@ test("reject junction and device paths", async (t) => {
   await symlink(tmpdir(), join(dir, "alias"), "junction");
   await assert.rejects(safePath(dir, "alias/file"));
 });
+test("line bounds include intermediate bends and negative offsets", async () => {
+  const { normalizeEdit } = await import("../dist/editor.js");
+  const item = {
+    type: "line",
+    id: "a",
+    x: 20,
+    y: 10,
+    points: [
+      [0, 0],
+      [45, -70],
+      [380, 30],
+    ],
+  };
+  const op = normalizeEdit(edit.parse({ op: "add", elements: [item] }));
+  assert.deepEqual(op.elements[0], { ...item, width: 380, height: 100 });
+});

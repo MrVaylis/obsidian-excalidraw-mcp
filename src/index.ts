@@ -2,7 +2,7 @@ import { open as present } from "./appearance.js";
 import { shapeChange, adapt, note, route, adapterReceipt } from "./adapter.js";
 import { sync, managed } from "./sync.js";
 import { scene, inspect } from "./scene.js";
-import { edit, ids } from "./editor.js";
+import { edit, ids, normalizeEdit } from "./editor.js";
 import { relative, safePath, digest } from "./guard.js";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -93,7 +93,8 @@ server.registerTool(
       operations: z.array(edit).min(1).max(100),
     },
   },
-  async (a) => call("apply", a),
+  async (a) =>
+    call("apply", { ...a, operations: a.operations.map(normalizeEdit) }),
 );
 server.registerTool(
   "export_preview",

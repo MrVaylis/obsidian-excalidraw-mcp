@@ -115,3 +115,15 @@ export const edit = z.discriminatedUnion("op", [
     y: num,
   }),
 ]);
+export function normalizeEdit(operation: z.infer<typeof edit>) {
+  if (operation.op !== "add") return operation;
+  const elements = operation.elements.map((item) => {
+    if (item.type !== "line") return item;
+    const span = (axis: 0 | 1) => {
+      const values = item.points.map((point) => point[axis]);
+      return Math.max(...values) - Math.min(...values);
+    };
+    return { ...item, width: span(0), height: span(1) };
+  });
+  return { ...operation, elements };
+}
