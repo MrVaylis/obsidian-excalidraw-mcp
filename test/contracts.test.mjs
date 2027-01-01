@@ -165,3 +165,11 @@ else if(cmd.endsWith(":status")){
     );
   }
 });
+
+test("CLI traces cannot masquerade as an adapter result", async () => {
+  const { cliOutput } = await import("../dist/native.js");
+  const trace = 'Received CLI command ["vault","info=path"]';
+  assert.equal(cliOutput(trace + "\r\n=> verified\r\n" + trace), "=> verified");
+  assert.throws(() => cliOutput(trace), /EMPTY_CLI_RESPONSE/);
+  assert.equal(cliOutput("unknown\n=> verified"), "unknown\n=> verified");
+});

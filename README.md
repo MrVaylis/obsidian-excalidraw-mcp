@@ -72,11 +72,14 @@ Set OBSIDIAN_BIN, OBSIDIAN_VAULT_PATH, OBSIDIAN_VAULT_ID and EA_TEST_FOLDER (an 
 ```sh
 npm run live
 npm run live -- --create --select
+node test/matrix-live.mjs
 node test/group-live.mjs
 node test/shapes-live.mjs
 node test/note-live.mjs
 node test/sync-live.mjs
 node test/visual-live.mjs
 ```
+
+Run one desktop test at a time. The matrix checks eight element types, stable pagination, links, fonts, colors, routes, bindings, frame detachment, local images, groups and explicit deletion. It checks file bytes after rejected requests. Separate tests exercise notes, revisions, selection and synchronization.
 
 These tests create persistent synthetic files and open tabs. The optional select flag uses the desktop API to select a synthetic element. Review rendered images at full size, close and reopen the test tab, check disk IDs, bindings and metadata. The sync test deliberately terminates its own MCP child before the map rename, restarts it and verifies receipt recovery against the saved file. The visual suite retries once with wider nodes and reports unresolved defects. Obsidian's own zoom-to-fit preference can override saved zoom when opening outside MCP. Full preservation of arbitrary hand-edited Markdown, compressed drawings and attachments is not certified. Work on copies. The weekly workflow reports changes to the latest stable plugin without installing anything.

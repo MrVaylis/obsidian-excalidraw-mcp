@@ -36,6 +36,16 @@ export function parse(command: string, raw: string, requestId?: unknown) {
   };
 }
 
+// Параллельное окно Obsidian может добавить строки журнала к ответу CLI.
+export function cliOutput(raw: string) {
+  const output = raw
+    .split(/\r?\n/)
+    .filter((line) => !line.startsWith("Received CLI command ["))
+    .join("\n")
+    .trim();
+  if (!output) throw Error("EMPTY_CLI_RESPONSE");
+  return output;
+}
 export async function native(command: string, args: Record<string, unknown>) {
   const dir = process.env.OBSIDIAN_VAULT_PATH;
   if (!dir) throw Error("Configure OBSIDIAN_VAULT_PATH");
@@ -50,9 +60,9 @@ export async function native(command: string, args: Record<string, unknown>) {
       [...(bin.endsWith(".cjs") ? [bin] : []), "vault=" + vault, ...argv],
       { timeout: 45000, maxBuffer: 2 ** 21, windowsHide: true },
     )
-      .then((r) => r.stdout.trim())
+      .then((r) => cliOutput(r.stdout))
       .catch((e) => {
-        if (e.stdout) return String(e.stdout).trim();
+        if (e.stdout) return cliOutput(String(e.stdout));
         throw e;
       });
   const actual = await invoke("vault", "info=path");
