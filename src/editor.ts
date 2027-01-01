@@ -47,10 +47,7 @@ const element = z.discriminatedUnion("type", [
   z.strictObject({
     ...base,
     type: z.enum(["arrow", "line"]),
-    points: z
-      .array(z.tuple([num, num]))
-      .min(2)
-      .max(256),
+    points: z.array(z.array(num).length(2)).min(2).max(256),
     roundness: z
       .strictObject({ type: z.literal(2) })
       .nullable()
@@ -120,7 +117,7 @@ export function normalizeEdit(operation: z.infer<typeof edit>) {
   const elements = operation.elements.map((item) => {
     if (item.type !== "line") return item;
     const span = (axis: 0 | 1) => {
-      const values = item.points.map((point) => point[axis]);
+      const values = item.points.map((point) => point[axis]!);
       return Math.max(...values) - Math.min(...values);
     };
     return { ...item, width: span(0), height: span(1) };

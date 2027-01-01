@@ -12,10 +12,28 @@ import { z } from "zod";
 import { graph, id, plan } from "./graph.js";
 import { native } from "./native.js";
 
-const server = new McpServer({
-  name: "obsidian-excalidraw-mcp",
-  version: "0.1.0",
-});
+const skill = await readFile(
+  new URL("../skills/obsidian-excalidraw/SKILL.md", import.meta.url),
+  "utf8",
+);
+const server = new McpServer(
+  {
+    name: "obsidian-excalidraw-mcp",
+    version: "0.1.0",
+  },
+  { instructions: skill },
+);
+server.registerResource(
+  "obsidian-excalidraw",
+  "skill://obsidian-excalidraw/SKILL.md",
+  {
+    mimeType: "text/markdown",
+    description: "Board editing, synchronization and recovery guide",
+  },
+  async (uri) => ({
+    contents: [{ uri: uri.href, text: skill, mimeType: "text/markdown" }],
+  }),
+);
 const path = relative.refine((p) => p.endsWith(".excalidraw.md"));
 const out = relative.refine((p) => /\.(png|svg)$/.test(p));
 const write = { requestId: z.string().regex(/^[A-Za-z0-9_.-]{1,80}$/) };
@@ -84,8 +102,7 @@ server.registerTool(
 server.registerTool(
   "apply_edits",
   {
-    description:
-      "Patch an open drawing at its live revision. Use actual element IDs, and text ID for labels. Re-read on stale revisions.",
+    description: `Patch an open drawing at its live revision. Use real IDs. For a selected box, use its labelId in operations: [{"op":"update","id":"actualLabelId","set":{"text":"New label"}}]. Other operations: add, connect, group, ungroup, image. Re-read on stale revisions.`,
     inputSchema: {
       ...write,
       ...target,

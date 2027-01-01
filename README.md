@@ -16,7 +16,7 @@ npm test
 npm run contracts
 ```
 
-Replace placeholders in [Codex config.toml](examples/codex.toml), [Claude Code .mcp.json](examples/claude.json) or [OpenCode opencode.json](examples/opencode.json). Merge the server entry into your local client configuration and restart the client. Copy skills/obsidian-excalidraw into the client's skills directory, for example ~/.agents/skills, ~/.claude/skills or ~/.config/opencode/skills. Verify discovery and status before writing. Claude Code and OpenCode examples have static checks only.
+Replace placeholders in [Codex config.toml](examples/codex.toml), [Claude Code .mcp.json](examples/claude.json) or [OpenCode opencode.json](examples/opencode.json). Merge the server entry into your local client configuration and restart the client. Copy skills/obsidian-excalidraw into the client's skills directory, for example ~/.agents/skills, ~/.claude/skills or ~/.config/opencode/skills. Verify discovery and status before writing. The server includes the guide in its initialization instructions and exposes it at `skill://obsidian-excalidraw/SKILL.md`. Keep the skills directory next to dist. Claude Code may require project approval. With OpenCode you can set OPENCODE_CONFIG to the absolute configuration path and run `opencode mcp list`.
 
 ## Tools
 

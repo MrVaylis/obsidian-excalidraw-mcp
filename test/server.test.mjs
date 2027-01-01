@@ -79,13 +79,45 @@ console.log(JSON.stringify({apiVersion:1,command,ok:!stale,status:stale?'failed'
       },
     }),
   );
+  await t.test(
+    "skill available through initialization and a fixed MCP resource",
+    async () => {
+      const expected = await readFile(
+        "skills/obsidian-excalidraw/SKILL.md",
+        "utf8",
+      );
+      assert.equal(c.getInstructions(), expected);
+      const { resources } = await c.listResources();
+      assert.equal(resources.length, 1);
+      const { contents } = await c.readResource({ uri: resources[0].uri });
+      assert.equal(contents[0].text, expected);
+      await assert.rejects(
+        c.readResource({ uri: "skill://obsidian-excalidraw/other" }),
+      );
+    },
+  );
   const call = (name, args) => c.callTool({ name, arguments: args });
   const read = (r) => JSON.parse(r.content[0].text);
   const path = "Maps/Карта 1.excalidraw.md",
     requestId = "a";
-  await t.test("tool inventory", async () =>
-    assert.ok((await c.listTools()).tools.length >= 8),
-  );
+  await t.test("all tools have Codex-compatible array schemas", async () => {
+    const { tools } = await c.listTools();
+    assert.equal(tools.length, 15);
+    function visit(schema) {
+      if (!schema || typeof schema !== "object") return;
+      assert.equal(
+        Array.isArray(schema.items),
+        false,
+        "tuple syntax hides tools in Codex",
+      );
+      for (const child of Object.values(schema)) visit(child);
+    }
+    for (const tool of tools) visit(tool.inputSchema);
+    for (const name of ["reshape_path", "apply_edits"]) {
+      const schema = tools.find((t) => t.name === name).inputSchema;
+      assert.match(JSON.stringify(schema), /"minItems":2/);
+    }
+  });
   await t.test("layout links and arrow bindings", async () => {
     const result = await call("plan_graph", graph);
     assert.ok(!result.isError, result.content[0].text);

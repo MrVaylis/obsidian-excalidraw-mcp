@@ -11,7 +11,7 @@ const coordinate = z.number().min(-100000).max(100000);
 export const route = z.strictObject({
   id,
   points: z
-    .array(z.tuple([coordinate, coordinate]))
+    .array(z.array(coordinate).length(2))
     .min(2)
     .max(128)
     .refine(
@@ -228,8 +228,8 @@ async function execute(encoded: string) {
     e.points = change.points;
     e.roundness = change.curved ? { type: 2 } : null;
     const span = (i: 0 | 1) =>
-      Math.max(...change.points.map((p) => p[i])) -
-      Math.min(...change.points.map((p) => p[i]));
+      Math.max(...change.points.map((p) => p[i]!)) -
+      Math.min(...change.points.map((p) => p[i]!));
     e.width = span(0);
     e.height = span(1);
     if (!(await ea.addElementsToView(false, true, false, false)))
