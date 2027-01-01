@@ -1,0 +1,9 @@
+[mcp_servers.board]
+command = "node"
+args = ["<absolute-server-path>/dist/index.js"]
+tool_timeout_sec = 210
+
+[mcp_servers.board.env]
+OBSIDIAN_BIN = "<absolute-path-to-Obsidian.com>"
+OBSIDIAN_VAULT_PATH = "<absolute-vault-path>"
+OBSIDIAN_VAULT_ID = "<vault-name>"

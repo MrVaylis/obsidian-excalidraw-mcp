@@ -1,58 +1,80 @@
 # Obsidian Excalidraw MCP
 
-Previews default to the dark theme for both PNG and SVG. Pass `"theme": "light"` to `export_preview` for a light background. The adapter leaves Obsidian preferences unchanged.
+Local TypeScript stdio server for the installed [Excalidraw CLI](https://github.com/zsviczian/obsidian-excalidraw-plugin/blob/2.30.2/docs/CLI.md). The plugin serializes drawings and renders images. ELK plans graphs offline. New drawings use the dark theme and 100% zoom. Both PNG and SVG default to dark. Pass `"theme":"light"` for a light export.
 
-Independent TypeScript MCP server over stdio. The installed Obsidian Excalidraw plugin owns scene serialization, edits and rendering. ELK provides offline graph layout. This project has no separate editor, listener, arbitrary script runner or direct drawing-file writer.
+## Install
 
-## Requirements
+Use Node.js 22+ with npm. Start Obsidian Desktop with the CLI registered and Excalidraw enabled. Use a disposable local vault for acceptance. Keep the default .obsidian configuration folder. Use a canonical path, a unique vault name and the Windows console launcher Obsidian.com.
 
-- Node.js 22+ and npm. Development tests ran on Linux with Node 24.
-- For native tools, start Obsidian Desktop with CLI enabled, API 1.12.2+ and the Excalidraw plugin. Target protocol v1 from [plugin 2.30.2](https://github.com/zsviczian/obsidian-excalidraw-plugin/blob/2.30.2/docs/CLI.md). Check the installed version using status. Native compatibility requires a local acceptance run.
-- Use the default .obsidian configuration directory. Choose an unambiguous vault name or set its ID. Run the server on the same host as the app.
-
-## Setup
-
-From the extracted directory run `npm ci` and `npm test`. For normal use run `npm run build` then start `node dist/index.js` through your MCP client. Keep stdout for MCP.
-
-Example for Codex config.toml on Windows. Substitute the absolute paths on your computer. Use the console launcher, not Obsidian.exe.
-
-```toml
-[mcp_servers.excalidraw]
-command = "node"
-args = ['C:\Tools\obsidian-excalidraw-mcp\dist\index.js']
-tool_timeout_sec = 210
-
-[mcp_servers.excalidraw.env]
-OBSIDIAN_BIN = 'C:\Users\USER\AppData\Local\Programs\Obsidian\Obsidian.com'
-OBSIDIAN_VAULT_PATH = 'D:\Vaults\Demo'
-OBSIDIAN_VAULT_ID = 'Demo'
+```sh
+git clone https://github.com/MrVaylis/obsidian-excalidraw-mcp.git
+cd obsidian-excalidraw-mcp
+npm ci
+npm run typecheck
+npm run build
+npm test
+npm run contracts
 ```
 
-On macOS/Linux the launcher defaults to obsidian on PATH. The vault selector defaults to the directory basename. It must match the directory configured in OBSIDIAN_VAULT_PATH. Parameterized requests briefly create visible ea-request-UUID.json files in that vault. Sync tools can observe them. The server removes them after the command. A forced shutdown can leave a file behind. Do not put credentials in drawings or requests.
+Replace placeholders in [Codex config.toml](examples/codex.toml), [Claude Code .mcp.json](examples/claude.json) or [OpenCode opencode.json](examples/opencode.json). Merge the server entry into your local client configuration and restart the client. Copy skills/obsidian-excalidraw into the client's skills directory, for example ~/.agents/skills, ~/.claude/skills or ~/.config/opencode/skills. Verify discovery and status before writing. Claude Code and OpenCode examples have static checks only.
 
-## Workflow
+## Tools
 
-1. Call status and verify the vault, readiness and converter. plan_graph works without Obsidian. See examples/graph.json for the input. The limit is 160 nodes and 320 edges. ELK coordinates are a proposal, not a font-aware rendering check.
-2. Call create_graph with the same graph plus path (e.g. Maps/Overview.excalidraw.md in an existing folder) and a unique requestId. Record returned idMap. Logical labels are local to the request.
-3. For an edit, open the target drawing in Obsidian. Call read_drawing with source live, detail elements and the exact path. Use selection for a smaller scope. Pass view if multiple views exist. For further pages supply revision and offset.
-4. Call apply_edits with path, fresh expectedRevision, unique requestId and operations. Supported operations include adding rectangles, updating text or style and connecting existing elements. Use the actual text ID for a bound label. Example operations array:
-   `[{"op":"update","id":"actualTextId","set":{"text":"Updated label"}}]`
-5. Check ok, mutation and persistence. On STALE_REVISION read again. On timeout use receipt with the same requestId before doing anything else. Native receipts are session-local and can expire after 15 minutes. Read back if uncertain. No automatic replay of ambiguous writes.
-6. Call export_preview with path, source disk, a fresh requestId and a new out ending in .png or .svg. Open that file to inspect arrows, labels and links. The tool returns the native receipt, not image bytes.
+| Tool | Inputs and behavior |
+| --- | --- |
+| status | Check data.vault, ready, converter, apiVersion and version. |
+| plan_graph | [Example](examples/graph.json). Up to 160 nodes and 320 edges. DOWN or RIGHT direction, optional node width and height. |
+| create_graph | Graph fields plus a new path ending in .excalidraw.md and requestId. The plugin opens the file and applies dark mode and 100% zoom. Preserve data.idMap. |
+| open_drawing | Trusted path and optional view ID. Opening can run drawing scripts. Sets live zoom to 100%. |
+| read_drawing | path, optional view, source live/disk/auto, detail summary/elements/images. Carry revision when offset is positive. Maximum page size 200. |
+| selection | path and optional view. Select first. Empty selection returns INVALID_INPUT. |
+| apply_edits | path, optional view, requestId, expectedRevision from live read, operations array. Use real IDs for existing objects. |
+| delete_elements | Supply path, expectedRevision and ids. Review selected objects. Repeat with confirm and requestId only for approved independent items. Refuses whole-scene removal and scenes exceeding 200 items. |
+| reshape_path | On the active live drawing supply path, requestId, expectedRevision and change with id, curved and relative points starting at [0,0]. Keep bound endpoints. Locked, rotated, elbowed or labelled paths are excluded. |
+| embed_note | On the active drawing supply path, requestId, expectedRevision and change with note, x, y, width, height. Optional anchor uses kind heading or block and value without prefix. Requires an indexed Markdown file. |
+| export_preview | path and requestId. A unique PNG is generated unless out is supplied. Optional theme, source, area with x/y/width/height, selectedOnly and inline. Inline PNG includes MCP image content capped at 2 MiB. Use a new .svg path for SVG. |
+| inspect_drawing | path and optional source disk/live. Axis-aligned bounds, frame containment, label and arrow bindings, polyline routes and crossings. Curves, glyphs and rotated shapes require visual review. |
+| sync_graph | Use from the first creation. Supply path and desired graph with explicit stable edge IDs. See below. |
+| receipt | requestId. Pass adapter true for reshape_path and embed_note. |
 
-## Acceptance
+Example operations for apply_edits, using actual IDs from the drawing for updates. Points are relative to the path origin. Change arrow thickness with strokeWidth, text size with fontSize and arrow extent with reshape_path.
 
-Automated tests use a real MCP client and a simulated CLI on Linux. On Windows the Unix mock CLI case is skipped. To test against a real app, configure the same environment variables in a terminal in this directory and run:
+```json
+[
+  {"op":"update","id":"textId","set":{"text":"Updated","fontSize":24}},
+  {"op":"update","id":"arrowId","set":{"strokeColor":"#9c36b5","strokeWidth":3}},
+  {"op":"add","elements":[{"type":"arrow","id":"curve","x":0,"y":0,"points":[[0,0],[90,65],[180,-20],[270,70],[380,0]],"roundness":{"type":2}}]}
+]
+```
 
-```powershell
-$env:OBSIDIAN_VAULT_PATH = 'D:\Vaults\Demo'
-$env:OBSIDIAN_BIN = 'Obsidian.com'
+Add rectangle, ellipse, diamond, text, frame with children, line or arrow. Use connect with from/to, group with ids, ungroup with ids and groupId, or image with id, asset, x and y. Use a local PNG, JPEG or WebP. Use update on the actual text element for a bound label. Native property support varies by element. Read back the specific field. There is no generic type conversion or freehand point editor.
+
+## Synchronization and recovery
+
+Preview sync_graph without confirm. To apply, repeat identical input with the returned confirm, a fresh requestId and only the explicitly approved arrow IDs in allowDelete. Reparenting replaces the edge. Existing node sizes and direction are layout hints at creation. Use apply_edits for later geometry. Manual positions, styles and unrelated elements stay outside the patch. Label or link divergence yields FIELD_CONFLICT on simultaneous edits. Removing nodes is disabled. A missing map never triggers text matching. An unchanged plan produces zero operations.
+
+State is local under ~/.obsidian-excalidraw-mcp, keyed by vault and drawing path digests. Keep the same OS account and paths. A .pending journal precedes the write. After saved receipt and disk verification a rename publishes the map. A .bak file preserves the previous drawing before each sync edit. Copy a backup into a **new** vault path with exclusive creation, open and compare. Never overwrite newer work. Backups exclude external assets. Protect local state as private data.
+
+After a timeout inspect receipt, then read live and disk. Native receipts are session-local and can expire after 15 minutes. For pending sync repeat with recover true, the original requestId and desired. If no verified receipt remains, preserve the journal for manual reconciliation. Never retry an unknown write blindly. STALE_REVISION and PLAN_MISMATCH require a fresh read and review. For appearanceError the creation may already be saved. Read before further action.
+
+## Compatibility and acceptance
+
+| Component | Evidence and limits |
+| --- | --- |
+| Windows, Node 26.1.0, Obsidian 1.16.3, plugin 2.30.2 | Live v1 CLI, EA, edits, selection, disk reads, exports and sync. No guarantee for other builds. |
+| API 1.12.2+ | Target for registered CLI. Status and installed schemas decide capability. Older or missing CLI blocks native access. Offline planning remains available. |
+| Protocol v1 | Exact reviewed create, apply, open and export schema digests. Unknown envelope versions and schema drift block affected writes. Fixed EA functions require 2.30.2 and CLI eval. No MCP input accepts executable code. |
+| Node 22 and 24 on Windows and Linux | CI runs typecheck, build, simulated CLI, MCP, schema and skill checks. Live tests require a local desktop and run separately. |
+
+Set OBSIDIAN_BIN, OBSIDIAN_VAULT_PATH, OBSIDIAN_VAULT_ID and EA_TEST_FOLDER (an existing disposable relative folder). Verify a unique marker with the CLI before mutation. Requests briefly use ea-request-UUID.json in the vault root. Synchronization tools may see these files. Avoid private payloads. Normal completion removes only the generated request. Check for leftovers after crashes. Use trusted local directories without concurrent path replacement.
+
+```sh
 npm run live
-npm run live -- --create
+npm run live -- --create --select
+node test/shapes-live.mjs
+node test/note-live.mjs
+node test/sync-live.mjs
+node test/visual-live.mjs
 ```
 
-The first command checks readiness. The second leaves a new drawing and PNG in the test vault. For edit acceptance use a disposable copy with custom frontmatter, a wiki link, bound text and a hand-drawn shape. Change only a label, verify a stale write fails, reopen and inspect the saved file, metadata and rendered output. Repeat after plugin updates. Existing drawing preservation has not been verified in a running Obsidian instance.
-
-## Scope
-
-This adapter uses the plugin's native dispatcher shared with ea.executeCLI. It does not import EA directly. A fork of [mcp_excalidraw](https://github.com/yctimlin/mcp_excalidraw) is preferable for standalone headless rendering or a separate web canvas. For Obsidian-first workflows the adapter avoids maintaining a second serialization layer. Agents with terminal access may also use the plugin's [native skill](https://github.com/zsviczian/obsidian-excalidraw-plugin/blob/2.30.2/docs/AITrainingData/excalidraw-cli/SKILL.md) without MCP.
+These tests create persistent synthetic files and open tabs. The optional select flag uses the desktop API to select a synthetic element. Review rendered images at full size, close and reopen the test tab, check disk IDs, bindings and metadata. The visual suite retries once with wider nodes and reports unresolved defects. Obsidian's own zoom-to-fit preference can override saved zoom when opening outside MCP. Full preservation of arbitrary hand-edited Markdown, compressed drawings and attachments is not certified. Work on copies. The weekly workflow reports changes to the latest stable plugin without installing anything.

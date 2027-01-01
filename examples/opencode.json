@@ -1,0 +1,15 @@
+{
+  "mcp": {
+    "board": {
+      "type": "local",
+      "command": ["node", "<absolute-server-path>/dist/index.js"],
+      "environment": {
+        "OBSIDIAN_BIN": "<absolute-path-to-Obsidian.com>",
+        "OBSIDIAN_VAULT_PATH": "<absolute-vault-path>",
+        "OBSIDIAN_VAULT_ID": "<vault-name>"
+      },
+      "enabled": true,
+      "timeout": 210000
+    }
+  }
+}

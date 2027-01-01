@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "board": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["<absolute-server-path>/dist/index.js"],
+      "env": {
+        "OBSIDIAN_BIN": "<absolute-path-to-Obsidian.com>",
+        "OBSIDIAN_VAULT_PATH": "<absolute-vault-path>",
+        "OBSIDIAN_VAULT_ID": "<vault-name>"
+      }
+    }
+  }
+}

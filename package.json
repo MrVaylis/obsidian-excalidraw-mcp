@@ -6,7 +6,9 @@
   "scripts": {
     "test": "npm run build && node --test test/*.test.mjs",
     "build": "tsc",
-    "live": "npm run build && node test/live.mjs"
+    "live": "npm run build && node test/live.mjs",
+    "typecheck": "tsc --noEmit",
+    "contracts": "node --test test/contracts.test.mjs"
   },
   "type": "module",
   "dependencies": {

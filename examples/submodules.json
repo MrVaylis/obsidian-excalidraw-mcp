@@ -1,0 +1,31 @@
+{
+  "occurrences": [
+    {
+      "path": "lib/a",
+      "repo": "demo/lib",
+      "pin": "1111111",
+      "branch": "dev",
+      "head": "2222222"
+    },
+    {
+      "path": "vendor/a",
+      "repo": "demo/lib",
+      "pin": "1111111",
+      "branch": null,
+      "head": "1111111"
+    },
+    {
+      "path": "lib/a/back",
+      "repo": "demo/root",
+      "pin": "3333333",
+      "state": "cycle"
+    },
+    {
+      "path": "private",
+      "repo": "demo/missing",
+      "pin": "4444444",
+      "state": "inaccessible"
+    }
+  ],
+  "root": { "repo": "demo/root", "pin": "3333333" }
+}

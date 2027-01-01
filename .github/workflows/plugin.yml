@@ -1,0 +1,21 @@
+name: plugin compatibility reminder
+on:
+  schedule:
+    - cron: "11 8 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report upstream stable version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/zsviczian/obsidian-excalidraw-plugin/releases/latest --jq .tag_name)
+          echo "Latest plugin $tag. Tested schema baseline 2.30.2." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$tag" != 2.30.2 ]; then
+            echo "::warning::Repeat live acceptance and review schemas before updating"
+            echo "Repeat live acceptance before updating." >> "$GITHUB_STEP_SUMMARY"
+          fi
