@@ -1,3 +1,4 @@
+import { sync, managed } from "./sync.js";
 import { scene, inspect } from "./scene.js";
 import { edit, ids } from "./editor.js";
 import { relative, safePath, digest } from "./guard.js";
@@ -237,5 +238,21 @@ server.registerTool(
     const data = await scene(a.path, a.source, a.view);
     return reply({ revision: data.revision, ...inspect(data.elements) });
   },
+);
+server.registerTool(
+  "sync_graph",
+  {
+    description:
+      "Plan a managed graph. Repeat with confirm and requestId to commit. Explicitly approve removed arrow IDs.",
+    inputSchema: {
+      ...target,
+      desired: managed,
+      confirm: limited.optional(),
+      requestId: write.requestId.optional(),
+      allowDelete: z.array(id).default([]),
+      recover: z.boolean().optional(),
+    },
+  },
+  async (a) => reply(await sync(a)),
 );
 await server.connect(new StdioServerTransport());
