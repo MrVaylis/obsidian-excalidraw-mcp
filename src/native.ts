@@ -1,3 +1,4 @@
+import { plainDrawing, plainSaveCommand } from "./format.js";
 import { open as present } from "./appearance.js";
 import { safePath, contracts, digest } from "./guard.js";
 import { execFile } from "node:child_process";
@@ -130,6 +131,16 @@ export async function native(command: string, args: Record<string, unknown>) {
       }),
     };
   }
+  const preserve =
+    command === "apply" &&
+    typeof args.path === "string" &&
+    (await plainDrawing(join(dir, args.path)));
+  if (
+    preserve &&
+    z.object({ version: z.string() }).parse(status.result.data).version !==
+      "2.30.2"
+  )
+    throw Error("PLAIN_FORMAT_UNSUPPORTED");
   const fresh =
     command === "create" &&
     typeof args.path === "string" &&
@@ -154,6 +165,24 @@ export async function native(command: string, args: Record<string, unknown>) {
     for (let i = 0; ; i++) {
       const stdout = await invoke(...argv);
       const response = parse(command, stdout, args.requestId);
+      if (preserve && !response.failed) {
+        try {
+          const drawing = String(args.path);
+          const location = await safePath(dir, drawing);
+          if (!(await plainDrawing(location))) {
+            const outcome = await invoke(
+              "eval",
+              plainSaveCommand(drawing, response.result),
+            );
+            if (outcome !== "=> saved" || !(await plainDrawing(location)))
+              throw Error("PLAIN_SAVE_UNCONFIRMED");
+          }
+          response.result.drawingFormat = "json";
+        } catch {
+          response.failed = true;
+          response.result.formatError = "EDIT_SAVED_FORMAT_UNCONFIRMED";
+        }
+      }
       if (fresh && !response.failed) {
         try {
           const shown = await present(String(args.path), undefined, "dark");

@@ -1,3 +1,5 @@
+import { plainDrawing } from "./format.js";
+import { safePath } from "./guard.js";
 import { z } from "zod";
 import { native } from "./native.js";
 
@@ -12,6 +14,7 @@ type State = {
 type View = {
   file: { path: string };
   setTheme(theme: string): void;
+  excalidrawData: { disableCompression: boolean };
   setDirty(): void;
   forceSave(): Promise<void>;
   excalidrawAPI: { getAppState(): State; updateScene(data: object): void };
@@ -27,7 +30,7 @@ declare const ExcalidrawAutomate: {
   getSceneFromFile(file: object): Promise<{ appState: State }>;
 };
 async function setAppearance(encoded: string) {
-  const { path, viewId, theme } = JSON.parse(
+  const { path, viewId, theme, preservePlain } = JSON.parse(
     new TextDecoder().decode(
       Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)),
     ),
@@ -40,6 +43,8 @@ async function setAppearance(encoded: string) {
   app.workspace.setActiveLeaf(leaf, { focus: true });
   const v = leaf.view;
   if (!v || v.file.path !== path) throw Error("VIEW_MISMATCH");
+  // При открытии несжатой сцены плагин может сам запланировать сохранение.
+  if (preservePlain) v.excalidrawData.disableCompression = true;
   const api = v.excalidrawAPI;
   for (let attempt = 0; attempt < 4; attempt++) {
     if (v.file.path !== path) throw Error("VIEW_MISMATCH");
@@ -78,13 +83,16 @@ export async function open(
   view?: string,
   theme?: "light" | "dark",
 ) {
+  const preservePlain = await plainDrawing(
+    await safePath(process.env.OBSIDIAN_VAULT_PATH!, path),
+  );
   const opened = await native("open", { path, view });
   if (opened.failed) return opened;
   const { viewId } = z.object({ viewId: z.string() }).parse(opened.result.data);
   await new Promise((resolve) => setTimeout(resolve, 500));
-  const payload = Buffer.from(JSON.stringify({ path, viewId, theme })).toString(
-    "base64",
-  );
+  const payload = Buffer.from(
+    JSON.stringify({ path, viewId, theme, preservePlain }),
+  ).toString("base64");
   const checked = await native("adapter", {
     path,
     code: "(" + setAppearance.toString() + ")('" + payload + "')",

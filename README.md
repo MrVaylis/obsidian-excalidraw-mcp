@@ -50,6 +50,12 @@ Example operations for apply_edits, using actual IDs from the drawing for update
 
 Add rectangle, ellipse, diamond, stickynote (requires label), text, frame with children, line or arrow. Use connect with from/to, group with ids, ungroup with ids and groupId, or image with id, asset, x and y. Use a local PNG, JPEG or WebP. Use update on the actual text element for a bound label. Native property support varies by element. Read back the specific field. Use edit_shape only for independent geometric shapes. Freehand point editing is unavailable.
 
+## Document formats
+
+For a single plain JSON Drawing section, open_drawing sets the next save in that view to plain. On native apply, the server verifies the stored format and, if needed, asks the same 2.30.2 view to save again without compression. This requires the returned revision and view ID to still match. No global setting is changed. EDIT_SAVED_FORMAT_UNCONFIRMED means the edit already succeeded but the final encoding could not be verified. Read before further edits. Later independent saves can still follow plugin preferences. This control does not cover every EA operation.
+
+The desktop editor can normalize CRLF to LF and the native disk reader can reject CRLF before the first normal save. Compare a disposable copy with the plugin's own save. Opening and editing never promises byte-identical line endings. In a UI acceptance run, select a labelled box in a drawing with a freehand stroke, a group, an attachment, custom frontmatter and a block link. Record its live revision, move the box in the editor and verify a stale write leaves the file unchanged. After a fresh label edit, close and reopen and compare the semantic fields, IDs in order, asset references and Markdown header against that control.
+
 ## Synchronization and recovery
 
 Preview sync_graph without confirm. To apply, repeat identical input with the returned confirm, a fresh requestId and only the explicitly approved IDs from remove in allowDelete. Reparenting replaces the edge. Existing node sizes and direction are layout hints at creation. Use apply_edits for later geometry. Manual positions, styles and unrelated elements stay outside the patch. Label or link divergence yields FIELD_CONFLICT on simultaneous edits. Removing a node requires approval for its box, bound label and all removed arrows. Locked elements, groups, frames, manual dependencies and conflicting text or links block removal. A missing map never triggers text matching. An unchanged plan produces zero operations.
@@ -72,6 +78,7 @@ Set OBSIDIAN_BIN, OBSIDIAN_VAULT_PATH, OBSIDIAN_VAULT_ID and EA_TEST_FOLDER (an 
 ```sh
 npm run live
 npm run live -- --create --select
+node test/plain-live.mjs
 node test/matrix-live.mjs
 node test/group-live.mjs
 node test/shapes-live.mjs
