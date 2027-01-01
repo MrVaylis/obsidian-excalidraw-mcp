@@ -1,5 +1,5 @@
 import { open as present } from "./appearance.js";
-import { adapt, route, adapterReceipt } from "./adapter.js";
+import { adapt, note, route, adapterReceipt } from "./adapter.js";
 import { sync, managed } from "./sync.js";
 import { scene, inspect } from "./scene.js";
 import { edit, ids } from "./editor.js";
@@ -273,6 +273,19 @@ server.registerTool(
       ...write,
       expectedRevision: limited,
       change: route,
+    },
+  },
+  async (a) => reply(await adapt(a)),
+);
+server.registerTool(
+  "embed_note",
+  {
+    description: "Embed an existing vault Markdown note in an active drawing.",
+    inputSchema: {
+      ...target,
+      ...write,
+      expectedRevision: limited,
+      change: note,
     },
   },
   async (a) => reply(await adapt(a)),

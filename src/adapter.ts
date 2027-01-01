@@ -2,7 +2,7 @@ import { z } from "zod";
 import { id } from "./graph.js";
 import { native } from "./native.js";
 import { scene } from "./scene.js";
-import { digest } from "./guard.js";
+import { digest, relative, safePath } from "./guard.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
@@ -22,7 +22,17 @@ export const route = z.strictObject({
     ),
   curved: z.boolean(),
 });
-type Change = z.infer<typeof route>;
+export const note = z.strictObject({
+  note: relative.refine(
+    (p) =>
+      p.endsWith(".md") && !p.endsWith(".excalidraw.md") && !/[#|\[\]]/.test(p),
+  ),
+  x: coordinate,
+  y: coordinate,
+  width: z.number().min(80).max(4096),
+  height: z.number().min(80).max(4096),
+});
+type Change = z.infer<typeof route> | z.infer<typeof note>;
 type Target = {
   path: string;
   view?: string;
@@ -33,6 +43,7 @@ type Target = {
 type Drawing = {
   id: string;
   type: string;
+  link: string;
   points: number[][];
   elbowed?: boolean;
   angle: number;
@@ -50,6 +61,14 @@ interface Automation {
   executeCLI(
     args: object,
   ): Promise<{ ok: boolean; data: { revision: string; viewId?: string } }>;
+  addEmbeddable(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    url: undefined,
+    file: object,
+  ): string;
   getViewElements(): Drawing[];
   copyViewElementsToEAforEditing(items: Drawing[]): void;
   getElement(id: string): Drawing;
@@ -63,6 +82,7 @@ interface Automation {
 }
 declare const ExcalidrawAutomate: Automation;
 declare const app: {
+  vault: { getFileByPath(path: string): object | null };
   workspace: {
     activeLeaf: {
       id: string;
@@ -98,6 +118,24 @@ async function execute(encoded: string) {
     throw Error("STALE_REVISION");
   const ea = new host.constructor(host.plugin, leaf.view);
   try {
+    if ("note" in change) {
+      const file = app.vault.getFileByPath(change.note);
+      if (!file) throw Error("NOTE_NOT_FOUND");
+      const key = ea.addEmbeddable(
+        change.x,
+        change.y,
+        change.width,
+        change.height,
+        undefined,
+        file,
+      );
+      const note = ea.getElement(key);
+      note.link = "[[" + change.note.slice(0, -3) + "]]";
+      if (!(await ea.addElementsToView(false, true, false, false)))
+        throw Error("SAVE_UNKNOWN");
+      if (leaf.view.file.path === path) await leaf.view.forceSave();
+      return key;
+    }
     const item = ea.getViewElements().find((e) => e.id === change.id);
     if (
       !item ||
@@ -130,6 +168,8 @@ async function execute(encoded: string) {
   }
 }
 export async function adapt(input: Target) {
+  if ("note" in input.change)
+    await safePath(process.env.OBSIDIAN_VAULT_PATH!, input.change.note);
   const encoded = Buffer.from(JSON.stringify(input)).toString("base64");
   const token = digest([process.env.OBSIDIAN_VAULT_PATH, input.requestId]);
   const dir = join(homedir(), ".obsidian-excalidraw-mcp", "adapter");
@@ -154,9 +194,12 @@ export async function adapt(input: Target) {
     const item = disk.elements.find((e) => e.id === actual);
     if (
       !item ||
-      actual !== input.change.id ||
-      digest(item.points) !== digest(input.change.points) ||
-      !!item.roundness !== input.change.curved
+      ("note" in input.change
+        ? item.type !== "embeddable" ||
+          item.link !== "[[" + input.change.note.slice(0, -3) + "]]"
+        : actual !== input.change.id ||
+          digest(item.points) !== digest(input.change.points) ||
+          !!item.roundness !== input.change.curved)
     ) {
       await new Promise((resolve) => setTimeout(resolve, 700));
       continue;
