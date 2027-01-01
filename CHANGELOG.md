@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep plain JSON drawing sections across native edits and the first save after opening.
+- Inspect smoothed paths, frame titles and embedded note bounds. Report unresolved collisions after a bounded review.
+- Exercise five-level layouts, dual-format exports, unchanged renders and targeted repairs.
+
 - Verify recovery after a real process interruption and require exact ID approval for managed branch removal.
 - Publish the editing guide through MCP initialization and a fixed resource. Use coordinate schemas accepted by Codex.
 - Check desktop operations and rejected requests against stored files. Ignore launcher trace lines in CLI replies.

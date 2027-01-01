@@ -34,7 +34,7 @@ Replace placeholders in [Codex config.toml](examples/codex.toml), [Claude Code .
 | reshape_path | On the active live drawing supply path, requestId, expectedRevision and change with id, curved and relative points starting at [0,0]. Keep bound endpoints. Locked, rotated, elbowed or labelled paths are excluded. |
 | embed_note | On the active drawing supply path, requestId, expectedRevision and change with note, x, y, width, height. Optional anchor uses kind heading or block and value without prefix. Requires an indexed Markdown file. |
 | export_preview | path and requestId. A unique PNG is generated unless out is supplied. Optional theme, source, area with x/y/width/height, selectedOnly and inline. Inline PNG includes MCP image content capped at 2 MiB. Use a new .svg path for SVG. |
-| inspect_drawing | path and optional source disk/live. Axis-aligned bounds, frame containment, label and arrow bindings, polyline routes and crossings. Curves, glyphs and rotated shapes require visual review. |
+| inspect_drawing | path and optional source disk/live. Axis-aligned bounds, frame containment, title clearance, label and arrow bindings, straight and smoothed paths and crossings. See limits below. |
 | sync_graph | Use from the first creation. Supply path and desired graph with explicit stable edge IDs. See below. |
 | receipt | requestId. Pass adapter true for edit_shape, reshape_path and embed_note. |
 
@@ -85,8 +85,23 @@ node test/shapes-live.mjs
 node test/note-live.mjs
 node test/sync-live.mjs
 node test/visual-live.mjs
+node test/recheck-live.mjs
 ```
 
 Run one desktop test at a time. The matrix checks eight element types, stable pagination, links, fonts, colors, routes, bindings, frame detachment, local images, groups and explicit deletion. It checks file bytes after rejected requests. Separate tests exercise notes, revisions, selection and synchronization.
 
 These tests create persistent synthetic files and open tabs. The optional select flag uses the desktop API to select a synthetic element. Review rendered images at full size, close and reopen the test tab, check disk IDs, bindings and metadata. The sync test deliberately terminates its own MCP child before the map rename, restarts it and verifies receipt recovery against the saved file. The visual suite retries once with wider nodes and reports unresolved defects. Obsidian's own zoom-to-fit preference can override saved zoom when opening outside MCP. Full preservation of arbitrary hand-edited Markdown, compressed drawings and attachments is not certified. Work on copies. The weekly workflow reports changes to the latest stable plugin without installing anything.
+
+## Visual review
+
+The visual matrix exports PNG and SVG for both orientations and themes. It covers a five-level tree with 40 nodes, a shared child, a cycle, long labels and an independently placed block. Check every export at native resolution. For wide or tall images use overlapping tiles without resizing. Wait for embedded fonts before rasterizing SVG. A live Markdown embed can show its text in the editor while a native export shows only its wiki link.
+
+The detector approximates non-elbowed smooth paths with cubic segments and adaptive subdivision (0.25 scene units, depth capped at 10). It reports each affected path/box pair once and counts path crossings separately. Title clearance uses estimated axis-aligned bounds. It cannot certify rotated content, exact glyph bounds or random stroke jitter. An inspection exceeding 8192 flattened segments stops with INSPECTION_SEGMENT_LIMIT. The recheck scenario places a small box on a bend missed by the chord, checks that a repeated unchanged render stops with diagnostics, then verifies a separate repair pass on the same scene.
+
+## Repeating client acceptance
+
+Use an isolated trusted project and a synthetic drawing. Confirm the configured server name and approve only the intended test entry. For Claude Code, check `claude mcp list`. For OpenCode, check `opencode mcp list` and use a standalone run if another service owns the default port. Client approval does not grant permission to modify existing drawings.
+
+1. Ask the agent to create a one-node graph labelled Start at a new path and read it from the live scene. Omit optional view and revision fields on the first read.
+2. Ask it to change the text element to Finish using the exact live revision and a new requestId. Never use a disk revision or the box ID for this update.
+3. Require a second read from disk. Check the client tool log for a saved creation and update, the same text ID and the final string. On a stale revision read again before preparing a new operation.
