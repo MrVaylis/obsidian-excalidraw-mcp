@@ -1,3 +1,4 @@
+import { open as present } from "./appearance.js";
 import { adapt, route, adapterReceipt } from "./adapter.js";
 import { sync, managed } from "./sync.js";
 import { scene, inspect } from "./scene.js";
@@ -164,7 +165,10 @@ server.registerTool(
     description: "Open a trusted drawing in Obsidian. Drawing scripts may run.",
     inputSchema: target,
   },
-  async (a) => call("open", a),
+  async (a) => {
+    const { result, failed } = await present(a.path, a.view);
+    return reply(result, failed);
+  },
 );
 server.registerTool(
   "delete_elements",

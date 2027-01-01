@@ -1,0 +1,86 @@
+import { z } from "zod";
+import { native } from "./native.js";
+
+type State = {
+  theme: string;
+  zoom: { value: number };
+  width: number;
+  height: number;
+  scrollX: number;
+  scrollY: number;
+};
+type View = {
+  file: { path: string };
+  setTheme(theme: string): void;
+  setDirty(): void;
+  forceSave(): Promise<void>;
+  excalidrawAPI: { getAppState(): State; updateScene(data: object): void };
+};
+declare const app: {
+  workspace: { getLeavesOfType(type: string): { id: string; view: View }[] };
+};
+declare const ExcalidrawAutomate: {
+  getSceneFromFile(file: object): Promise<{ appState: State }>;
+};
+async function setAppearance(encoded: string) {
+  const { path, viewId, theme } = JSON.parse(
+    new TextDecoder().decode(
+      Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)),
+    ),
+  );
+  const v = app.workspace
+    .getLeavesOfType("excalidraw")
+    .find((l) => l.id === viewId)?.view;
+  if (!v || v.file.path !== path) throw Error("VIEW_MISMATCH");
+  const api = v.excalidrawAPI;
+  const s = api.getAppState();
+  if (theme) v.setTheme(theme);
+  const delta = 0.5 * (1 - 1 / s.zoom.value);
+  api.updateScene({
+    appState: {
+      zoom: { value: 1 },
+      scrollX: s.scrollX + s.width * delta,
+      scrollY: s.scrollY + s.height * delta,
+    },
+  });
+  if (theme) {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (v.file.path !== path) throw Error("VIEW_MISMATCH");
+    v.setDirty();
+    await v.forceSave();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const disk = (await ExcalidrawAutomate.getSceneFromFile(v.file)).appState;
+    if (disk.theme !== theme || disk.zoom?.value !== 1)
+      throw Error("APPEARANCE_NOT_SAVED");
+  }
+  if (
+    api.getAppState().zoom.value !== 1 ||
+    (theme && api.getAppState().theme !== theme)
+  )
+    throw Error("VIEW_NOT_UPDATED");
+  return "verified";
+}
+export async function open(
+  path: string,
+  view?: string,
+  theme?: "light" | "dark",
+) {
+  const opened = await native("open", { path, view });
+  if (opened.failed) return opened;
+  const { viewId } = z.object({ viewId: z.string() }).parse(opened.result.data);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const payload = Buffer.from(JSON.stringify({ path, viewId, theme })).toString(
+    "base64",
+  );
+  const checked = await native("adapter", {
+    path,
+    code: "(" + setAppearance.toString() + ")('" + payload + "')",
+  });
+  if (checked.result.data !== "verified") throw Error("APPEARANCE_UNVERIFIED");
+  return native("read", {
+    path,
+    view: viewId,
+    source: "live",
+    detail: "summary",
+  });
+}

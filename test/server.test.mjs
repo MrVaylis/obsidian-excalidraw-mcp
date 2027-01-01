@@ -45,11 +45,12 @@ test("MCP stdio session", async (t) => {
     bin,
     `#!/usr/bin/env node
 const [vault,cmd,file]=process.argv.slice(2);
+if(cmd==="eval"){console.log("=> verified");process.exit(0)}
 if(cmd==="vault"){console.log(__dirname);process.exit(0)}
 const action=cmd.split(":")[1];
 if(["schema","status"].includes(action)){
  const name=action==="schema"?JSON.parse(file.slice(5)).action:null;
- const data=name?{command:name,jsonSchema:require(process.cwd()+"/test/schemas/"+name+".json"),inputLimitBytes:2097152}:{apiVersion:1,vault:require("path").basename(__dirname),ready:true,converter:true,nativeCLI:true};
+ const data=name?{command:name,jsonSchema:require(process.cwd()+"/test/schemas/"+name+".json"),inputLimitBytes:2097152}:{apiVersion:1,vault:require("path").basename(__dirname),ready:true,converter:true,nativeCLI:true,version:"2.30.2"};
  console.log(JSON.stringify({apiVersion:1,command:action,ok:true,status:"completed",mutation:"not-applied",persistence:"not-applicable",data}));
  process.exit(0);
 }
@@ -57,7 +58,7 @@ const arg=file?JSON.parse(require('fs').readFileSync(require('path').join(__dirn
 if(vault!=='vault=Test vault'||(file&&arg.apiVersion!==1)) process.exit(2);
 const command=cmd.split(':')[1];
 const stale=arg.expectedRevision==='old';
-console.log(JSON.stringify({apiVersion:1,command,ok:!stale,status:stale?'failed':'completed',mutation:stale?'not-applied':'applied',persistence:'saved',requestId:arg.requestId,error:stale?{code:'STALE_REVISION'}:undefined,data:arg}));`,
+console.log(JSON.stringify({apiVersion:1,command,ok:!stale,status:stale?'failed':'completed',mutation:stale?'not-applied':'applied',persistence:'saved',requestId:arg.requestId,error:stale?{code:'STALE_REVISION'}:undefined,data:{...arg,viewId:"test"}}));`,
     { mode: 0o700 },
   );
   const c = new Client({ name: "test", version: "1" });

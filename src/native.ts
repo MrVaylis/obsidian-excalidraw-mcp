@@ -1,9 +1,10 @@
+import { open as present } from "./appearance.js";
 import { safePath, contracts, digest } from "./guard.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { join, resolve, basename } from "node:path";
-import { access, unlink, writeFile } from "node:fs/promises";
+import { access, stat, unlink, writeFile } from "node:fs/promises";
 import { z } from "zod";
 
 const receipt = z
@@ -124,6 +125,13 @@ export async function native(command: string, args: Record<string, unknown>) {
       }),
     };
   }
+  const fresh =
+    command === "create" &&
+    typeof args.path === "string" &&
+    (await stat(join(dir, args.path)).then(
+      () => false,
+      (e) => e.code === "ENOENT",
+    ));
   const file = "ea-request-" + randomUUID() + ".json";
   const path = join(dir, file);
   const payload = JSON.stringify({ ...args, apiVersion: 1 });
@@ -141,6 +149,16 @@ export async function native(command: string, args: Record<string, unknown>) {
     for (let i = 0; ; i++) {
       const stdout = await invoke(...argv);
       const response = parse(command, stdout, args.requestId);
+      if (fresh && !response.failed) {
+        try {
+          const shown = await present(String(args.path), undefined, "dark");
+          if (shown.failed) throw Error("OPEN_FAILED");
+          response.result.appearance = { theme: "dark", zoom: 1 };
+        } catch (e) {
+          response.result.appearanceError = String(e);
+          response.failed = true;
+        }
+      }
       const err = z
         .object({ code: z.literal("NOT_FOUND"), field: z.literal("input") })
         .safeParse(response.result.error);
