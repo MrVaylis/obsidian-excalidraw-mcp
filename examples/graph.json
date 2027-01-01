@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    { "id": "root", "label": "Portfolio", "link": "[[Portfolio]]" },
+    { "id": "a", "label": "Documentation" },
+    { "id": "b", "label": "Services" }
+  ],
+  "edges": [
+    { "from": "root", "to": "a" },
+    { "from": "root", "to": "b" }
+  ]
+}
