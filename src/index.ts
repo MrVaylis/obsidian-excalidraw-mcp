@@ -101,7 +101,7 @@ server.registerTool(
       ...target,
       source,
       out: out.optional(),
-      theme: z.enum(["light", "dark"]).optional(),
+      theme: z.enum(["light", "dark"]).default("dark"),
       selectedOnly: z.boolean().optional(),
       area: z
         .strictObject({

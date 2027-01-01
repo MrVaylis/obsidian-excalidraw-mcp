@@ -1,5 +1,7 @@
 # Obsidian Excalidraw MCP
 
+Previews default to the dark theme for both PNG and SVG. Pass `"theme": "light"` to `export_preview` for a light background. The adapter leaves Obsidian preferences unchanged.
+
 Independent TypeScript MCP server over stdio. The installed Obsidian Excalidraw plugin owns scene serialization, edits and rendering. ELK provides offline graph layout. This project has no separate editor, listener, arbitrary script runner or direct drawing-file writer.
 
 ## Requirements

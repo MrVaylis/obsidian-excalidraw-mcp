@@ -151,8 +151,12 @@ console.log(JSON.stringify({apiVersion:1,command,ok:!stale,status:stale?'failed'
         assert.ok(!r.isError, r.content[0].text);
         if (name === "create_graph")
           assert.equal(read(r).data.elements.length, 5);
-        if (name === "export_preview")
+        if (name === "export_preview") {
           assert.equal(read(r).data.overwrite, false);
+          assert.equal(read(r).data.theme, "dark");
+          const light = await call(name, { ...args, theme: "light" });
+          assert.equal(read(light).data.theme, "light");
+        }
       }
       const r = await call("apply_edits", { ...edit, expectedRevision: "old" });
       assert.ok(r.isError);
