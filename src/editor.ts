@@ -7,6 +7,9 @@ const num = z.number().min(-1e6).max(1e6);
 const size = z.number().positive().max(1e5);
 const style = {
   strokeColor: color.optional(),
+  strokeStyle: z.enum(["solid", "dashed", "dotted"]).optional(),
+  angle: z.number().min(-6.284).max(6.284).optional(),
+  locked: z.boolean().optional(),
   backgroundColor: color.optional(),
   strokeWidth: size.optional(),
   fillStyle: z.enum(["solid", "hachure", "cross-hatch"]).optional(),
@@ -42,6 +45,10 @@ const element = z.discriminatedUnion("type", [
       .array(z.tuple([num, num]))
       .min(2)
       .max(256),
+    roundness: z
+      .strictObject({ type: z.literal(2) })
+      .nullable()
+      .optional(),
     start: endpoint,
     end: endpoint,
     label,
@@ -70,7 +77,10 @@ export const edit = z.discriminatedUnion("op", [
         y: num.optional(),
         width: size.optional(),
         height: size.optional(),
-        fontSize: size.optional(),
+        fontSize: z.number().min(1).max(512).optional(),
+        fontFamily: z.int().min(1).max(12).optional(),
+        textAlign: z.enum(["left", "center", "right"]).optional(),
+        verticalAlign: z.enum(["top", "middle", "bottom"]).optional(),
       })
       .refine((v) => Object.keys(v).length > 0),
   }),

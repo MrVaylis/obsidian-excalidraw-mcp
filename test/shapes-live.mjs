@@ -1,0 +1,97 @@
+import { connect, fresh } from "./client.mjs";
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+const client = await connect(),
+  path = fresh();
+const call = (name, args = {}) => client.run(name, { path, ...args });
+const read = async (source = "live") =>
+  (await call("read_drawing", { source })).data;
+async function patch(...operations) {
+  const { revision } = await read();
+  return (
+    await call("apply_edits", {
+      requestId: randomUUID(),
+      operations,
+      expectedRevision: revision,
+    })
+  ).data;
+}
+try {
+  await call("create_graph", {
+    requestId: randomUUID(),
+    nodes: [{ id: "start", label: "Пример" }],
+    edges: [],
+  });
+  await call("open_drawing");
+  const points = [
+    [0, 0],
+    [90, 65],
+    [180, -20],
+    [270, 70],
+    [380, 0],
+  ];
+  const shapes = ["rectangle", "ellipse", "diamond"].map((type, i) => ({
+    id: type,
+    type,
+    x: i * 220,
+    y: 180,
+    width: 150,
+    height: 105,
+  }));
+  const elements = [
+    ...shapes,
+    { id: "caption", type: "text", text: "Размер шрифта", x: 390, y: 40 },
+    { id: "line", type: "line", x: 40, y: 380, points },
+    {
+      id: "arrow",
+      type: "arrow",
+      x: 40,
+      y: 530,
+      points,
+      roundness: { type: 2 },
+    },
+    {
+      id: "frame",
+      type: "frame",
+      children: ["rectangle"],
+      name: "Frame",
+      x: 0,
+      y: 150,
+    },
+  ];
+  const { idMap } = await patch({ op: "add", elements });
+  const update = (key, set) => ({ op: "update", id: idMap[key], set });
+  await patch(
+    ...elements.map((e) =>
+      update(e.id, {
+        strokeColor: "#9c36b5",
+        strokeWidth: 3,
+        ...(e.type === "text"
+          ? { fontSize: 34 }
+          : shapes.includes(e)
+            ? { width: 178, height: 120 }
+            : e.type === "frame"
+              ? { width: 207, height: 175 }
+              : {}),
+      }),
+    ),
+  );
+  const saved = await read("disk");
+  for (const e of elements) {
+    const actual = saved.elements.find((a) => a.id === idMap[e.id]);
+    assert.equal(actual.strokeColor, "#9c36b5", e.type);
+    if (e.type === "text") assert.equal(actual.fontSize, 34);
+    if (shapes.includes(e)) assert.equal(actual.width, 178);
+    if (e.type === "arrow") assert.equal(actual.roundness?.type, 2);
+  }
+  assert.deepEqual(
+    (await call("inspect_drawing")).defects.filter((d) =>
+      d.startsWith("frame"),
+    ),
+    [],
+  );
+  await call("export_preview", { requestId: randomUUID(), source: "disk" });
+  console.log("PASS", path);
+} finally {
+  await client.close();
+}

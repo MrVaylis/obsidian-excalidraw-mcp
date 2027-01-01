@@ -103,6 +103,17 @@ export function inspect(elements: Element[]) {
         defects.push("overlap " + e.id + " " + b.id);
     }
   for (const e of elements) {
+    if (e.frameId) {
+      const f = map.get(e.frameId);
+      if (
+        !f ||
+        e.x < f.x ||
+        e.y < f.y ||
+        e.x + e.width > f.x + f.width ||
+        e.y + e.height > f.y + f.height
+      )
+        defects.push("frame " + e.id);
+    }
     if (e.containerId) {
       const b = map.get(e.containerId);
       if (!b || !b.boundElements?.some((t) => t.id === e.id))
