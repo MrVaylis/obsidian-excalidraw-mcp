@@ -16,11 +16,15 @@ export const graph = z.strictObject({
         id,
         label: z.string().trim().min(1).max(120),
         link: link.optional(),
+        width: z.number().min(160).max(900).optional(),
+        height: z.number().min(92).max(900).optional(),
       }),
     )
     .min(1)
     .max(160),
-  edges: z.array(z.strictObject({ from: id, to: id })).max(320),
+  edges: z
+    .array(z.strictObject({ id: id.optional(), from: id, to: id }))
+    .max(320),
   direction: z.enum(["DOWN", "RIGHT"]).default("DOWN"),
 });
 
@@ -28,10 +32,20 @@ export async function plan(input: z.infer<typeof graph>) {
   const { nodes, edges, direction } = input;
   const keys = new Set(nodes.map((n) => n.id));
   if (keys.size !== nodes.length) throw Error("Duplicate node id");
+  for (const edge of edges)
+    if (edge.id) {
+      if (keys.has(edge.id)) throw Error("Duplicate edge id");
+      keys.add(edge.id);
+    }
   const pairs = new Set<string>();
   for (const { from, to } of edges) {
     const pair = from + ":" + to;
-    if (!keys.has(from) || !keys.has(to) || from === to || pairs.has(pair))
+    if (
+      !nodes.some((n) => n.id === from) ||
+      !nodes.some((n) => n.id === to) ||
+      from === to ||
+      pairs.has(pair)
+    )
       throw Error("Invalid edge " + pair);
     pairs.add(pair);
   }
@@ -48,14 +62,19 @@ export async function plan(input: z.infer<typeof graph>) {
     },
     children: nodes.map((n) => ({
       id: n.id,
-      width: 300,
+      width: n.width ?? 300,
       height: Math.max(
-        92,
+        n.height ?? 92,
         36 +
           28 *
             n.label
               .split("\n")
-              .reduce((k, l) => k + Math.max(1, Math.ceil(l.length / 20)), 0),
+              .reduce(
+                (k, l) =>
+                  k +
+                  Math.max(1, Math.ceil(l.length / ((n.width ?? 300) / 16))),
+                0,
+              ),
       ),
     })),
     edges: edges.map((e, i) => ({
@@ -87,6 +106,7 @@ export async function plan(input: z.infer<typeof graph>) {
     const { startPoint: p, bendPoints = [], endPoint } = section;
     return {
       type: "arrow",
+      id: edges[i]?.id,
       x: p.x,
       y: p.y,
       roughness: 0,

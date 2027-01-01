@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "command",
+    "requestId",
+    "path",
+    "out"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": 1
+    },
+    "command": {
+      "const": "export"
+    },
+    "requestId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{1,80}$"
+    },
+    "path": {
+      "type": "string",
+      "description": "Exact drawing path including extension"
+    },
+    "view": {
+      "type": "string",
+      "description": "View ID from open/read; required for multiple views"
+    },
+    "source": {
+      "type": "string",
+      "description": "auto (default), live, or disk"
+    },
+    "out": {
+      "type": "string",
+      "description": "Exact .svg or .png output path"
+    },
+    "overwrite": {
+      "type": "boolean",
+      "description": "Explicit permission to replace an existing output"
+    },
+    "selectedOnly": {
+      "type": "boolean",
+      "description": "Live selection only"
+    },
+    "theme": {
+      "type": "string",
+      "description": "light or dark"
+    },
+    "padding": {
+      "type": "number",
+      "description": "0 to 200, default 10"
+    },
+    "scale": {
+      "type": "number",
+      "description": "PNG scale 0.1 to 4, default 1"
+    },
+    "maxWidth": {
+      "type": "number",
+      "description": "Optional output maximum pixel width"
+    },
+    "maxHeight": {
+      "type": "number",
+      "description": "Optional output maximum pixel height"
+    },
+    "maxPixels": {
+      "type": "number",
+      "description": "Optional maximum output pixels"
+    },
+    "maxArtifactBytes": {
+      "type": "number",
+      "description": "Optional cap, 1024 to 33554432"
+    },
+    "imagePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "enum": [
+            "original",
+            "thumbnail",
+            "placeholder"
+          ]
+        },
+        "thumbnailMaxDimension": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 2048
+        },
+        "labels": {
+          "type": "object",
+          "maxProperties": 100,
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          }
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "enum": [
+                  "original",
+                  "thumbnail",
+                  "placeholder"
+                ]
+              },
+              "ids": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 100
+                }
+              },
+              "tags": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 32
+                }
+              },
+              "mimeTypes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 80
+                }
+              },
+              "maxBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1073741824
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "ids"
+                ]
+              },
+              {
+                "required": [
+                  "tags"
+                ]
+              },
+              {
+                "required": [
+                  "mimeTypes"
+                ]
+              },
+              {
+                "required": [
+                  "maxBytes"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "description": "Optional JSON {default,rules,thumbnailMaxDimension,labels}; no loss unless requested"
+    },
+    "area": {
+      "type": "object",
+      "description": "JSON object with x,y,width,height"
+    }
+  }
+}

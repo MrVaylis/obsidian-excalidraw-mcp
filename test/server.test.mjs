@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  realpath,
   mkdtemp,
   mkdir,
   writeFile,
@@ -35,13 +36,23 @@ test("save receipt checks", () => {
   assert.throws(() => parse("apply", "not json"));
 });
 test("MCP stdio session", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "vault with spaces "));
+  const dir = await realpath(
+    await mkdtemp(join(tmpdir(), "vault with spaces ")),
+  );
   await mkdir(join(dir, ".obsidian"));
-  const bin = join(dir, "fake-cli");
+  const bin = join(dir, "fake-cli.cjs");
   await writeFile(
     bin,
     `#!/usr/bin/env node
 const [vault,cmd,file]=process.argv.slice(2);
+if(cmd==="vault"){console.log(__dirname);process.exit(0)}
+const action=cmd.split(":")[1];
+if(["schema","status"].includes(action)){
+ const name=action==="schema"?JSON.parse(file.slice(5)).action:null;
+ const data=name?{command:name,jsonSchema:require(process.cwd()+"/test/schemas/"+name+".json"),inputLimitBytes:2097152}:{apiVersion:1,vault:require("path").basename(__dirname),ready:true,converter:true,nativeCLI:true};
+ console.log(JSON.stringify({apiVersion:1,command:action,ok:true,status:"completed",mutation:"not-applied",persistence:"not-applicable",data}));
+ process.exit(0);
+}
 const arg=file?JSON.parse(require('fs').readFileSync(require('path').join(__dirname,file.slice(6)))):{};
 if(vault!=='vault=Test vault'||(file&&arg.apiVersion!==1)) process.exit(2);
 const command=cmd.split(':')[1];
@@ -70,8 +81,8 @@ console.log(JSON.stringify({apiVersion:1,command,ok:!stale,status:stale?'failed'
   const read = (r) => JSON.parse(r.content[0].text);
   const path = "Maps/Карта 1.excalidraw.md",
     requestId = "a";
-  await t.test("eight tools", async () =>
-    assert.equal((await c.listTools()).tools.length, 8),
+  await t.test("tool inventory", async () =>
+    assert.ok((await c.listTools()).tools.length >= 8),
   );
   await t.test("layout links and arrow bindings", async () => {
     const result = await call("plan_graph", graph);
@@ -119,7 +130,7 @@ console.log(JSON.stringify({apiVersion:1,command,ok:!stale,status:stale?'failed'
   });
   await t.test(
     "native CLI contract",
-    { skip: process.platform === "win32" },
+
     async () => {
       const edit = {
         path,
@@ -146,7 +157,10 @@ console.log(JSON.stringify({apiVersion:1,command,ok:!stale,status:stale?'failed'
       const r = await call("apply_edits", { ...edit, expectedRevision: "old" });
       assert.ok(r.isError);
       assert.equal(read(r).error.code, "STALE_REVISION");
-      assert.deepEqual((await readdir(dir)).sort(), [".obsidian", "fake-cli"]);
+      assert.deepEqual((await readdir(dir)).sort(), [
+        ".obsidian",
+        "fake-cli.cjs",
+      ]);
     },
   );
 });

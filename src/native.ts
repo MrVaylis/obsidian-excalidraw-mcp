@@ -1,3 +1,4 @@
+import { safePath, contracts, digest } from "./guard.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
@@ -27,13 +28,15 @@ export function parse(command: string, raw: string, requestId?: unknown) {
     command !== "result"
   )
     throw Error("Receipt ID mismatch");
-  const needsSave = command === "apply" || command === "create";
+  const needsSave =
+    command === "apply" || command === "create" || command === "export";
   return {
     result,
     failed:
       result.ok !== true ||
       result.status !== "completed" ||
-      (needsSave && result.persistence !== "saved"),
+      (needsSave &&
+        (result.persistence !== "saved" || result.mutation !== "applied")),
   };
 }
 
@@ -45,6 +48,59 @@ export async function native(command: string, args: Record<string, unknown>) {
     process.env.OBSIDIAN_BIN ||
     (process.platform === "win32" ? "Obsidian.com" : "obsidian");
   await access(join(dir, ".obsidian"));
+  const invoke = async (...argv: string[]) =>
+    promisify(execFile)(
+      bin.endsWith(".cjs") ? process.execPath : bin,
+      [...(bin.endsWith(".cjs") ? [bin] : []), "vault=" + vault, ...argv],
+      { timeout: 45000, maxBuffer: 2 ** 21, windowsHide: true },
+    )
+      .then((r) => r.stdout.trim())
+      .catch((e) => {
+        if (e.stdout) return String(e.stdout).trim();
+        throw e;
+      });
+  const actual = await invoke("vault", "info=path");
+  if (!actual || resolve(actual) !== resolve(dir))
+    throw Error("VAULT_MISMATCH");
+  const status = parse(
+    "status",
+    await invoke("obsidian-excalidraw-plugin:status"),
+  );
+  const data = z
+    .object({
+      vault: z.literal(basename(resolve(dir))),
+      apiVersion: z.literal(1),
+      nativeCLI: z.literal(true),
+      converter: z.boolean(),
+      ready: z.boolean(),
+    })
+    .parse(status.result.data);
+  if (command === "status") return status;
+  if (contracts[command]) {
+    if (status.failed || !data.ready || !data.converter)
+      throw Error("NOT_READY");
+    const schema = parse(
+      "schema",
+      await invoke(
+        "obsidian-excalidraw-plugin:schema",
+        "json=" + JSON.stringify({ apiVersion: 1, action: command }),
+      ),
+    );
+    const contract = z
+      .object({
+        command: z.literal(command),
+        jsonSchema: z.object({}).passthrough(),
+        inputLimitBytes: z.literal(2097152),
+      })
+      .parse(schema.result.data);
+    if (schema.failed || digest(contract.jsonSchema) !== contracts[command])
+      throw Error("INCOMPATIBLE_SCHEMA " + command);
+  }
+  for (const p of [args.path, args.out])
+    if (typeof p === "string") await safePath(dir, p);
+  if (Array.isArray(args.operations))
+    for (const op of args.operations)
+      if (op.asset) await safePath(dir, op.asset);
   const file = "ea-request-" + randomUUID() + ".json";
   const path = join(dir, file);
   const payload = JSON.stringify({ ...args, apiVersion: 1 });
@@ -54,23 +110,13 @@ export async function native(command: string, args: Record<string, unknown>) {
   if (useFile) await writeFile(path, payload, { flag: "wx", mode: 0o600 });
   try {
     const argv = [
-      "vault=" + vault,
       "obsidian-excalidraw-plugin:" + command,
       ...(useFile ? ["input=" + file] : []),
     ];
     // Obsidian indexes new files asynchronously. Retry only an explicit
     // input-file lookup failure, before the requested action can execute.
     for (let i = 0; ; i++) {
-      const stdout = await promisify(execFile)(bin, argv, {
-        timeout: 45000,
-        maxBuffer: 2 ** 21,
-        windowsHide: true,
-      })
-        .then((r) => r.stdout)
-        .catch((e) => {
-          if (e.stdout) return String(e.stdout);
-          throw e;
-        });
+      const stdout = await invoke(...argv);
       const response = parse(command, stdout, args.requestId);
       const err = z
         .object({ code: z.literal("NOT_FOUND"), field: z.literal("input") })

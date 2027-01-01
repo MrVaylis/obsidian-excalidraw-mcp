@@ -1,3 +1,8 @@
+import { scene, inspect } from "./scene.js";
+import { edit, ids } from "./editor.js";
+import { relative, safePath, digest } from "./guard.js";
+import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -8,59 +13,12 @@ const server = new McpServer({
   name: "obsidian-excalidraw-mcp",
   version: "0.1.0",
 });
-const relative = z
-  .string()
-  .max(512)
-  .refine(
-    (p) =>
-      !/[\\:\x00-\x1f]/.test(p) &&
-      p
-        .split("/")
-        .every(
-          (x) => x && x.trim() === x && !x.startsWith(".") && !x.endsWith("."),
-        ),
-  );
 const path = relative.refine((p) => p.endsWith(".excalidraw.md"));
 const out = relative.refine((p) => /\.(png|svg)$/.test(p));
 const write = { requestId: z.string().regex(/^[A-Za-z0-9_.-]{1,80}$/) };
 const target = { path, view: z.string().min(1).optional() };
 const source = z.enum(["live", "disk", "auto"]).default("auto");
 const limited = z.string().min(1).max(500);
-const color = z.string().regex(/^#[0-9a-f]{6}$/i);
-const set = z
-  .strictObject({
-    text: limited.optional(),
-    x: z.number().optional(),
-    y: z.number().optional(),
-    strokeColor: color.optional(),
-    backgroundColor: color.optional(),
-    link: z
-      .string()
-      .regex(/^\[\[[^\[\]\r\n]+\]\]$/)
-      .optional(),
-  })
-  .refine((v) => Object.keys(v).length > 0);
-const edit = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("update"), id, set }),
-  z.strictObject({ op: z.literal("connect"), from: id, to: id }),
-  z.strictObject({
-    op: z.literal("add"),
-    elements: z
-      .array(
-        z.strictObject({
-          id,
-          type: z.literal("rectangle"),
-          x: z.number(),
-          y: z.number(),
-          width: z.number().positive(),
-          height: z.number().positive(),
-          label: z.strictObject({ text: limited }),
-        }),
-      )
-      .min(1)
-      .max(100),
-  }),
-]);
 function reply(data: unknown, isError = false) {
   return {
     isError,
@@ -107,7 +65,10 @@ server.registerTool(
       revision: limited.optional(),
     },
   },
-  async (a) => call("read", a),
+  async (a) =>
+    a.offset && !a.revision
+      ? reply({ code: "REVISION_REQUIRED" }, true)
+      : call("read", a),
 );
 server.registerTool(
   "selection",
@@ -135,9 +96,53 @@ server.registerTool(
   "export_preview",
   {
     description: "Render PNG or SVG to a NEW vault file, without overwriting.",
-    inputSchema: { ...write, ...target, source, out },
+    inputSchema: {
+      ...write,
+      ...target,
+      source,
+      out: out.optional(),
+      theme: z.enum(["light", "dark"]).optional(),
+      selectedOnly: z.boolean().optional(),
+      area: z
+        .strictObject({
+          x: z.number(),
+          y: z.number(),
+          width: z.number().positive(),
+          height: z.number().positive(),
+        })
+        .optional(),
+      inline: z.boolean().default(false),
+    },
   },
-  async (a) => call("export", { ...a, overwrite: false }),
+  async ({ inline, out, ...a }) => {
+    const file = out ?? a.path + "-" + randomUUID() + ".png";
+    if (inline && !file.endsWith(".png")) throw Error("PNG_REQUIRED");
+    const { result, failed } = await native("export", {
+      ...a,
+      out: file,
+      overwrite: false,
+      ...(inline ? { maxArtifactBytes: 2097152, maxPixels: 8000000 } : {}),
+    });
+    if (failed || !inline) return reply(result, failed);
+    const bytes = await readFile(
+      await safePath(process.env.OBSIDIAN_VAULT_PATH!, file),
+    );
+    if (
+      bytes.length > 2097152 ||
+      bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a"
+    )
+      throw Error("INVALID_PNG");
+    return {
+      content: [
+        ...reply(result).content,
+        {
+          type: "image" as const,
+          mimeType: "image/png",
+          data: bytes.toString("base64"),
+        },
+      ],
+    };
+  },
 );
 server.registerTool(
   "receipt",
@@ -147,5 +152,90 @@ server.registerTool(
     inputSchema: write,
   },
   async (a) => call("result", a),
+);
+server.registerTool(
+  "open_drawing",
+  {
+    description: "Open a trusted drawing in Obsidian. Drawing scripts may run.",
+    inputSchema: target,
+  },
+  async (a) => call("open", a),
+);
+server.registerTool(
+  "delete_elements",
+  {
+    description:
+      "Preview independent IDs, then repeat with confirmation digest and requestId.",
+    inputSchema: {
+      ...target,
+      ids,
+      expectedRevision: limited,
+      confirm: limited.optional(),
+      requestId: write.requestId.optional(),
+    },
+  },
+  async ({ ids, confirm, requestId, expectedRevision, ...target }) => {
+    const { result, failed } = await native("read", {
+      ...target,
+      source: "live",
+      limit: 200,
+      detail: "elements",
+    });
+    if (failed) return reply(result, true);
+    const scene = z
+      .object({
+        revision: z.literal(expectedRevision),
+        total: z.number(),
+        elements: z.array(
+          z.object({
+            id,
+            groupIds: z.array(z.string()),
+            frameId: z.string().nullable(),
+            boundElements: z.array(z.unknown()).nullable(),
+            containerId: z.string().nullish(),
+            type: z.string(),
+          }),
+        ),
+      })
+      .parse(result.data);
+    const selected = scene.elements.filter((e) => ids.includes(e.id));
+    if (
+      scene.total !== scene.elements.length ||
+      ids.length >= scene.total ||
+      selected.length !== ids.length ||
+      selected.some(
+        (e) =>
+          e.groupIds.length ||
+          e.frameId ||
+          e.boundElements?.length ||
+          e.containerId ||
+          ["arrow", "frame", "image"].includes(e.type),
+      )
+    )
+      throw Error("DEPENDENCY_OR_CLEAR");
+    const token = digest([target, expectedRevision, selected]);
+    if (!confirm) return reply({ selected, confirm: token });
+    if (confirm !== token || !requestId) throw Error("CONFIRMATION_REQUIRED");
+    return call("apply", {
+      ...target,
+      requestId,
+      expectedRevision,
+      operations: [{ op: "delete", ids }],
+    });
+  },
+);
+server.registerTool(
+  "inspect_drawing",
+  {
+    description: "Check graph bounds, overlaps, bindings and crossings.",
+    inputSchema: {
+      ...target,
+      source: z.enum(["live", "disk"]).default("disk"),
+    },
+  },
+  async (a) => {
+    const data = await scene(a.path, a.source, a.view);
+    return reply({ revision: data.revision, ...inspect(data.elements) });
+  },
 );
 await server.connect(new StdioServerTransport());
