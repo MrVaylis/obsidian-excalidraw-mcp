@@ -23,6 +23,23 @@ export const route = z.strictObject({
   curved: z.boolean(),
 });
 export const note = z.strictObject({
+  anchor: z
+    .discriminatedUnion("kind", [
+      z.strictObject({
+        kind: z.literal("heading"),
+        value: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .regex(/^[^#|\[\]\r\n]+$/),
+      }),
+      z.strictObject({
+        kind: z.literal("block"),
+        value: z.string().regex(/^[a-zA-Z0-9-]{1,128}$/),
+      }),
+    ])
+    .optional(),
   note: relative.refine(
     (p) =>
       p.endsWith(".md") && !p.endsWith(".excalidraw.md") && !/[#|\[\]]/.test(p),
@@ -82,6 +99,14 @@ interface Automation {
 }
 declare const ExcalidrawAutomate: Automation;
 declare const app: {
+  metadataCache: {
+    getFileCache(
+      file: object,
+    ): {
+      headings?: { heading: string }[];
+      blocks?: Record<string, unknown>;
+    } | null;
+  };
   vault: { getFileByPath(path: string): object | null };
   workspace: {
     activeLeaf: {
@@ -121,6 +146,21 @@ async function execute(encoded: string) {
     if ("note" in change) {
       const file = app.vault.getFileByPath(change.note);
       if (!file) throw Error("NOTE_NOT_FOUND");
+      const anchor = change.anchor;
+      const cache = app.metadataCache.getFileCache(file);
+      if (
+        anchor?.kind === "heading" &&
+        cache?.headings?.filter((h) => h.heading === anchor.value).length !== 1
+      )
+        throw Error("HEADING_MISSING_OR_AMBIGUOUS");
+      if (
+        anchor?.kind === "block" &&
+        !Object.hasOwn(cache?.blocks ?? {}, anchor.value)
+      )
+        throw Error("BLOCK_MISSING");
+      const suffix = anchor
+        ? "#" + (anchor.kind === "block" ? "^" : "") + anchor.value
+        : "";
       const key = ea.addEmbeddable(
         change.x,
         change.y,
@@ -130,7 +170,7 @@ async function execute(encoded: string) {
         file,
       );
       const note = ea.getElement(key);
-      note.link = "[[" + change.note.slice(0, -3) + "]]";
+      note.link = "[[" + change.note.slice(0, -3) + suffix + "]]";
       if (!(await ea.addElementsToView(false, true, false, false)))
         throw Error("SAVE_UNKNOWN");
       if (leaf.view.file.path === path) await leaf.view.forceSave();
@@ -189,6 +229,10 @@ export async function adapt(input: Target) {
     code: "(" + execute.toString() + ")('" + encoded + "')",
   });
   const actual = id.parse(result.data);
+  const anchor = "note" in input.change ? input.change.anchor : undefined;
+  const suffix = anchor
+    ? "#" + (anchor.kind === "block" ? "^" : "") + anchor.value
+    : "";
   for (let attempt = 0; attempt < 10; attempt++) {
     const disk = await scene(input.path, "disk");
     const item = disk.elements.find((e) => e.id === actual);
@@ -196,7 +240,7 @@ export async function adapt(input: Target) {
       !item ||
       ("note" in input.change
         ? item.type !== "embeddable" ||
-          item.link !== "[[" + input.change.note.slice(0, -3) + "]]"
+          item.link !== "[[" + input.change.note.slice(0, -3) + suffix + "]]"
         : actual !== input.change.id ||
           digest(item.points) !== digest(input.change.points) ||
           !!item.roundness !== input.change.curved)

@@ -32,6 +32,38 @@ try {
     disk.elements.find((e) => e.id === result.data.id).type,
     "embeddable",
   );
+  for (const [i, anchor] of [
+    { kind: "heading", value: "Раздел" },
+    { kind: "block", value: "test-block" },
+    { kind: "block", value: "missing" },
+  ].entries()) {
+    const live = await read("live");
+    const args = {
+      path,
+      requestId: randomUUID(),
+      expectedRevision: live.revision,
+      change: {
+        note,
+        anchor,
+        x: 360,
+        y: 260 + i * 240,
+        width: 420,
+        height: 220,
+      },
+    };
+    if (i === 2) {
+      await assert.rejects(client.run("embed_note", args), /BLOCK_MISSING/);
+      assert.equal((await read("disk")).elements.length, live.elements.length);
+      continue;
+    }
+    const saved = await client.run("embed_note", args);
+    const item = (await read("disk")).elements.find(
+      (e) => e.id === saved.data.id,
+    );
+    assert.ok(
+      item.link.endsWith((i === 0 ? "#Раздел" : "#^test-block") + "]]"),
+    );
+  }
   console.log("PASS", path);
 } finally {
   await client.close();
